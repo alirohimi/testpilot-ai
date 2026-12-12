@@ -8,14 +8,18 @@ from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .auth import (
+    RESET_REQUESTS_PER_HOUR,
     authenticate_user,
     create_access_token,
+    create_password_reset_token,
+    find_reset_token,
     get_api_key_user,
     get_current_user,
     get_password_hash,
+    send_reset_email,
 )
 
 # Initialize database
@@ -312,6 +316,95 @@ async def login(credentials: UserLogin, db=Depends(get_db_session)):
     return TokenResponse(
         access_token=access_token, user_id=user.id, plan=get_user_plan(db, user)
     )
+
+
+# =====================
+# Password Reset
+# =====================
+
+
+class PasswordResetRequest(BaseModel):
+    email: str = Field(..., min_length=1, description="Email is required")
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not v or "@" not in v or "." not in v:
+            raise ValueError("Invalid email format")
+        return v
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(..., min_length=16, description="Reset token from the link")
+    password: str = Field(..., min_length=8, description="Min 8 characters")
+
+
+@app.post("/api/v1/auth/request-password-reset")
+@rate_limit(max_calls=RESET_REQUESTS_PER_HOUR, period=3600, key_prefix="pwreset")
+async def request_password_reset(
+    payload: PasswordResetRequest,
+    http_request: Request = None,
+    db=Depends(get_db_session),
+):
+    """Issue a password-reset link.
+
+    Anti-enumeration: always returns 200 with the same body whether or not the
+    email exists. Delivery: SMTP when SMTP_HOST is set; otherwise the link is
+    logged (dev/CI mode) so the flow remains testable end-to-end.
+    """
+    frontend_base = os.getenv("FRONTEND_URL", "").rstrip("/") or os.getenv(
+        "API_URL", ""
+    ).rstrip("/")
+    base = frontend_base or "/"
+    detail = "If that email is registered, a reset link has been sent."
+
+    user = db.query(User).filter(User.email == payload.email).first()
+    if user:
+        token, _row = create_password_reset_token(db, user)
+        link = f"{base}testpilot-ai/reset-password.html?token={token}"
+        delivered = send_reset_email(user.email, link)
+        if not delivered:
+            logger.info(
+                "password-reset link NOT delivered for %s (no SMTP or send failed) -> %s",
+                user.email,
+                link,
+            )
+    return {"message": detail}
+
+
+@app.post("/api/v1/auth/verify-reset-token")
+async def verify_reset_token(body: dict, db=Depends(get_db_session)):
+    """Check a reset token without consuming it (used by the UI to validate
+    the link before showing the new-password form)."""
+    token = (body or {}).get("token", "")
+    row = find_reset_token(db, token)
+    valid = bool(row and row.is_valid() and row.used_at is None)
+    return {"valid": valid}
+
+
+@app.post("/api/v1/auth/reset-password")
+async def reset_password(payload: PasswordResetConfirm, db=Depends(get_db_session)):
+    """Consume a reset token and set a new password."""
+    row = find_reset_token(db, payload.token)
+    if row is None:
+        raise HTTPException(status_code=400, detail="Invalid or unknown reset token")
+    if row.used_at is not None:
+        raise HTTPException(status_code=400, detail="Reset token has already been used")
+    if not row.is_valid():
+        raise HTTPException(
+            status_code=400, detail="Reset token has expired. Request a new one."
+        )
+    user = db.query(User).filter(User.id == row.user_id).first()
+    if user is None:
+        raise HTTPException(
+            status_code=400, detail="Reset token does not match any account"
+        )
+    user.hashed_password = get_password_hash(payload.password)
+    now = datetime.now(UTC)
+    row.used_at = now
+    db.commit()
+    return {"message": "Password updated. You can now sign in."}
 
 
 @app.get("/api/v1/me")

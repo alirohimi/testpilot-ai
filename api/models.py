@@ -50,6 +50,38 @@ class User(Base):
         return f"<User {self.email}>"
 
 
+class PasswordResetToken(Base):
+    """Single-use, expiring password-reset grant.
+
+    Security model:
+    - ``token_hash`` stores the SHA-256 of the random token (the plaintext
+      token is delivered once in the reset link and never stored).
+    - ``used_at`` marks consumption; a used or expired token is rejected
+      (enforced in the reset endpoint, not by cascade).
+    - ``expires_at`` bounds the window (default 1 hour) so stale links
+      cannot be used.
+    """
+
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(UTC))
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+
+    def is_valid(self, now: datetime | None = None) -> bool:
+        """A token is usable until its expiry; consumption is separate."""
+        now = now or datetime.now(UTC)
+        expires = self.expires_at
+        if expires.tzinfo is None:  # SQLite hands back naive datetimes
+            expires = expires.replace(tzinfo=UTC)
+        return now < expires
+
+
 class APIKey(Base):
     """API key for programmatic access."""
 

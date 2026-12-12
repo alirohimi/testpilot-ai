@@ -1,7 +1,12 @@
 """JWT authentication for TestPilot AI."""
 
+import hashlib
+import logging
 import os
+import secrets
+import smtplib
 from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
 
 import bcrypt
 from fastapi import Depends, HTTPException, Request, status
@@ -10,10 +15,11 @@ from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from .database import get_db_session
-from .models import APIKey, User
+from .models import APIKey, PasswordResetToken, User
 
 # Security settings
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key-change-in-production")
+logger = logging.getLogger("testpilot")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 1 week
 API_KEY_PREFIX = "tp_"
@@ -180,7 +186,7 @@ async def get_api_key_user(
 
 
 def require_tier(required_tier: str):
-    """Dependency to check if user has required tier."""
+    """Dependency to check user has required tier."""
 
     async def checker(current_user: User = Depends(get_current_user)):
         # This would need access to subscription info
@@ -188,3 +194,82 @@ def require_tier(required_tier: str):
         return current_user
 
     return checker
+
+
+# ---------------------------------------------------------------------------
+# Password reset
+# ---------------------------------------------------------------------------
+
+RESET_TOKEN_TTL = timedelta(hours=1)
+RESET_REQUESTS_PER_HOUR = 5
+
+
+def new_reset_token() -> str:
+    """URL-safe 192-bit token; only its SHA-256 hash is ever stored."""
+    return secrets.token_urlsafe(32)
+
+
+def create_password_reset_token(
+    db: Session, user: User, ttl: timedelta | None = None
+) -> tuple[str, PasswordResetToken]:
+    """Create a single-use reset grant. Returns (plaintext_token, row)."""
+    token = new_reset_token()
+    now = datetime.now(UTC)
+    row = PasswordResetToken(
+        user_id=user.id,
+        token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        expires_at=now + (ttl or RESET_TOKEN_TTL),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return token, row
+
+
+def find_reset_token(db: Session, token: str) -> PasswordResetToken | None:
+    """Look up a reset grant by its plaintext token (hashed in the DB)."""
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return (
+        db.query(PasswordResetToken)
+        .filter(PasswordResetToken.token_hash == token_hash)
+        .first()
+    )
+
+
+def send_reset_email(recipient: str, link: str) -> bool:
+    """Deliver the reset link.
+
+    - SMTP configured (SMTP_HOST): send via STARTTLS.
+    - Not configured (dev / no provider): log the link so the flow stays
+      usable and testable. Never fail the request because of email infra.
+    """
+    host = os.getenv("SMTP_HOST", "").strip()
+    if not host:
+        logger.info(
+            "DEV MODE (no SMTP_HOST): password-reset link for %s -> %s",
+            recipient,
+            link,
+        )
+        return False
+    port = int(os.getenv("SMTP_PORT", "587"))
+    user = os.getenv("SMTP_USER", "")
+    pwd = os.getenv("SMTP_PASSWORD", "")
+    hours = int(RESET_TOKEN_TTL.total_seconds() // 3600)
+    msg = EmailMessage()
+    msg["From"] = user or "no-reply@localhost"
+    msg["To"] = recipient
+    msg["Subject"] = "Reset your TestPilot AI password"
+    msg.set_content(
+        f"Reset your TestPilot AI password (link valid for {hours} hour):\n"
+        f"{link}\n\nIf you did not request this, ignore this email."
+    )
+    try:
+        with smtplib.SMTP(host, port, timeout=15) as smtp:
+            smtp.starttls()
+            if user and pwd:
+                smtp.login(user, pwd)
+            smtp.send_message(msg)
+        return True
+    except Exception:
+        logger.exception("Failed to send password-reset email to %s", recipient)
+        return False

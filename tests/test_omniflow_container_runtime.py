@@ -43,6 +43,9 @@ def test_rehearsal_rejects_wrong_outcome_or_attempt_count():
 def test_diagnostic_reports_only_an_allowlisted_phase(tmp_path):
     import json
     m=runtime()
+    for phase in ('CONTEXT_NEW','CONTEXT_ROUTE','CONTEXT_ROUTE_WS','CONTEXT_NEW_PAGE','PAGE_SET_TIMEOUT'):
+        (tmp_path/'result.json').write_text(json.dumps({'diagnostic':phase, 'secret':'dummy-secret'}))
+        assert m.safe_diagnostic(tmp_path) == phase
     (tmp_path/'result.json').write_text(json.dumps({'diagnostic':'OPEN_PAGE', 'secret':'dummy-secret'}))
     assert m.safe_diagnostic(tmp_path) == 'OPEN_PAGE'
     (tmp_path/'result.json').write_text(json.dumps({'diagnostic':'dummy-secret'}))

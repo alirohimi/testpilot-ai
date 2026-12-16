@@ -20,6 +20,7 @@ def main():
     # Check independently of the browser, before starting either service.
     with tempfile.TemporaryDirectory(prefix='qa-demo-', dir='/tmp') as directory:
         env = {'PATH': os.defpath + ':/usr/local/bin', 'HOME': directory, 'TMPDIR': directory,
+               'PLAYWRIGHT_BROWSERS_PATH':os.environ.get('PLAYWRIGHT_BROWSERS_PATH', '/ms-playwright'),
                'PYTHONDONTWRITEBYTECODE':'1', 'SECRET_KEY':secrets.token_urlsafe(32),
                'RELEASE_QA_HOME':directory+'/runs', 'RELEASE_QA_OPERATOR_IDS':'1',
                'DATABASE_URL':'sqlite:///'+directory+'/app.db'}

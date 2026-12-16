@@ -2,7 +2,6 @@
 import copy
 import json
 import multiprocessing
-import shutil
 import time
 
 ORIGIN = 'http://127.0.0.1:4173'
@@ -87,17 +86,21 @@ def _worker(stage, journeys):
     phase = 'BROWSER_START'
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(executable_path=shutil.which('chromium'), args=['--disable-background-networking', '--disable-component-update', '--disable-sync'])
+            browser = pw.chromium.launch(args=['--disable-background-networking', '--disable-component-update', '--disable-sync'])
             def attempt(journey, retry=False):
                 nonlocal phase
                 started = time.monotonic()
-                phase = 'CONTEXT_SETUP'
+                phase = 'CONTEXT_NEW'
                 context = browser.new_context(service_workers='block')
+                phase = 'CONTEXT_ROUTE'
                 context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(ORIGIN + '/') and route.request.method == 'GET' and route.request.redirected_from is None else route.abort())
+                phase = 'CONTEXT_ROUTE_WS'
                 if not hasattr(context, 'route_web_socket'):
                     raise RuntimeError('WebSocket interception unavailable')
                 context.route_web_socket('**/*', lambda ws: ws.close())
+                phase = 'CONTEXT_NEW_PAGE'
                 page = context.new_page()
+                phase = 'PAGE_SET_TIMEOUT'
                 page.set_default_timeout(8000)
                 passed = False
                 for step in journey['steps']:

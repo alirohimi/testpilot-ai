@@ -31,6 +31,15 @@ def test_compose_never_exposes_network_or_host_data():
     assert 'no-new-privileges:true' in service['security_opt']
 
 
+def test_rehearsal_image_installs_driver_matched_browser():
+    dockerfile = (ROOT / 'Dockerfile.omniflow-rehearsal').read_text()
+    assert 'PLAYWRIGHT_BROWSERS_PATH=/ms-playwright' in dockerfile
+    assert 'python -m playwright install --only-shell chromium' in dockerfile
+    assert 'USER 65534:65534' in dockerfile
+    entrypoint = (ROOT / 'scripts/omniflow_container_rehearsal.py').read_text()
+    assert "'PLAYWRIGHT_BROWSERS_PATH':os.environ.get('PLAYWRIGHT_BROWSERS_PATH', '/ms-playwright')" in entrypoint
+
+
 def test_rehearsal_build_context_is_allowlisted_for_demo_and_runtime():
     ignore = ROOT / 'Dockerfile.omniflow-rehearsal.dockerignore'
     assert ignore.is_file(), 'Dedicated allowlisted build context is missing'

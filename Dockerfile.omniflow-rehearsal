@@ -5,7 +5,10 @@ COPY pyproject.toml README.md /app/
 COPY --chmod=0555 api/ /app/api/
 COPY --chmod=0555 release_qa/ /app/release_qa/
 COPY --chmod=0555 src/ /app/src/
-RUN pip install --no-cache-dir . 'playwright>=1.48,<2'
+# Launch Playwright's bundled browser (matched to the driver); the apt
+# chromium above only supplies system libraries and is never launched.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN pip install --no-cache-dir . 'playwright>=1.48,<2' && python -m playwright install --only-shell chromium
 COPY --chmod=0555 build/omniflow-synthetic-dist/ /app/omniflow/
 COPY --chmod=0444 scripts/omniflow_container_rehearsal.py /app/rehearsal.py
 USER 65534:65534

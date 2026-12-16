@@ -40,7 +40,9 @@ def expected_outcomes(projection, failure):
 
 
 def safe_diagnostic(stage):
-    allowed = {'BROWSER_START', 'CONTEXT_SETUP', 'OPEN_PAGE', 'CLICK', 'FILL', 'VERIFY', 'EVIDENCE_CAPTURE'}
+    allowed = {'BROWSER_START', 'CONTEXT_SETUP', 'CONTEXT_NEW', 'CONTEXT_ROUTE',
+               'CONTEXT_ROUTE_WS', 'CONTEXT_NEW_PAGE', 'PAGE_SET_TIMEOUT', 'OPEN_PAGE',
+               'CLICK', 'FILL', 'VERIFY', 'EVIDENCE_CAPTURE'}
     try:
         result = json.loads((stage / 'result.json').read_text())
         phase = result.get('diagnostic')

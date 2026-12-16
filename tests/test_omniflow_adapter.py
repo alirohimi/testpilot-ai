@@ -89,6 +89,62 @@ def test_worker_reports_safe_failure_phase_without_exception_text(tmp_path, monk
     assert 'dummy-private-error-text' not in json.dumps(report)
 
 
+@pytest.mark.parametrize('fail_at, expected', [
+    ('new_context', 'CONTEXT_NEW'),
+    ('route', 'CONTEXT_ROUTE'),
+    ('route_web_socket', 'CONTEXT_ROUTE_WS'),
+    ('new_page', 'CONTEXT_NEW_PAGE'),
+    ('set_default_timeout', 'PAGE_SET_TIMEOUT'),
+])
+def test_worker_reports_narrow_context_phase_without_exception_text(tmp_path, monkeypatch, fail_at, expected):
+    import json
+    import sys
+    from types import SimpleNamespace
+    module = adapter()
+    def maybe(stage):
+        if fail_at == stage:
+            raise RuntimeError('dummy-private-error-text')
+    class Page:
+        def set_default_timeout(self, *args): maybe('set_default_timeout')
+    class Context:
+        def route(self, *args): maybe('route')
+        def route_web_socket(self, *args): maybe('route_web_socket')
+        def new_page(self): maybe('new_page'); return Page()
+    class Browser:
+        def new_context(self, **kwargs): maybe('new_context'); return Context()
+        def close(self): pass
+    class Playwright:
+        def __enter__(self): return SimpleNamespace(chromium=SimpleNamespace(launch=lambda **kw: Browser()))
+        def __exit__(self, *args): pass
+    monkeypatch.setitem(sys.modules, 'playwright.sync_api', SimpleNamespace(sync_playwright=lambda: Playwright()))
+    module._worker(tmp_path, module.demo_plan()['journeys'][:1])
+    report = json.loads((tmp_path / 'result.json').read_text())
+    assert report['diagnostic'] == expected
+    assert 'dummy-private-error-text' not in json.dumps(report)
+
+
+def test_worker_launch_does_not_force_system_chromium(tmp_path, monkeypatch):
+    import json
+    import sys
+    from types import SimpleNamespace
+    module = adapter()
+    seen = {}
+    class Browser:
+        def new_context(self, **kwargs): raise RuntimeError('dummy-private-error-text')
+    def launch(**kwargs):
+        seen.update(kwargs)
+        return Browser()
+    class Playwright:
+        def __enter__(self): return SimpleNamespace(chromium=SimpleNamespace(launch=launch))
+        def __exit__(self, *args): pass
+    monkeypatch.setitem(sys.modules, 'playwright.sync_api', SimpleNamespace(sync_playwright=lambda: Playwright()))
+    module._worker(tmp_path, module.demo_plan()['journeys'][:1])
+    assert 'executable_path' not in seen
+    report = json.loads((tmp_path / 'result.json').read_text())
+    assert report['diagnostic'] == 'CONTEXT_NEW'
+    assert 'dummy-private-error-text' not in json.dumps(report)
+
+
 @pytest.mark.parametrize('fail_last', [False, True])
 def test_worker_uses_fresh_contexts_and_reports_bounded_retry(tmp_path, monkeypatch, fail_last):
     import json

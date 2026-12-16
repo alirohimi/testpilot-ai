@@ -145,6 +145,64 @@ def test_worker_launch_does_not_force_system_chromium(tmp_path, monkeypatch):
     assert 'dummy-private-error-text' not in json.dumps(report)
 
 
+def test_temporary_session_plan_validates_and_adds_no_expense():
+    module = adapter()
+    plan = module.temporary_session_plan()
+    assert module.validate_plan(plan) == plan
+    steps = [step for journey in plan['journeys'] for step in journey['steps']]
+    assert not any(step['action'] == 'fill' for step in steps)
+    assert not any(step.get('target') == 'Save expense' for step in steps)
+    assert [j['steps'][-1]['value'] for j in plan['journeys']] == [
+        'Start a temporary session', 'Temporary session', '0 total']
+
+
+def test_expense_activity_plan_asserts_specific_merchant_not_count():
+    module = adapter()
+    plan = module.expense_activity_plan()
+    assert module.validate_plan(plan) == plan
+    assert plan['journeys'][2]['steps'][-2] == {'action': 'click', 'target': 'Activity'}
+    assert plan['journeys'][2]['steps'][-1] == {'action': 'verify', 'value': 'Synthetic Cafe'}
+    assert all(step.get('value') != '1 total' for j in plan['journeys'] for step in j['steps'])
+
+
+@pytest.mark.parametrize('mutate', ['arbitrary_verify', 'other_amount', 'missing_step', 'extra_step', 'two_journeys'])
+def test_validate_plan_rejects_non_template_mutations(mutate):
+    module = adapter()
+    plan = module.expense_activity_plan()
+    if mutate == 'arbitrary_verify':
+        plan['journeys'][2]['steps'][-1]['value'] = 'anything visible'
+    elif mutate == 'other_amount':
+        for journey in plan['journeys']:
+            for step in journey['steps']:
+                if step.get('target') == 'Amount':
+                    step['value'] = '99.00'
+    elif mutate == 'missing_step':
+        plan['journeys'][1]['steps'].pop()
+    elif mutate == 'extra_step':
+        plan['journeys'][0]['steps'].insert(1, {'action': 'click', 'target': 'Activity'})
+    elif mutate == 'two_journeys':
+        plan['journeys'] = plan['journeys'][:2]
+    with pytest.raises(ValueError):
+        module.validate_plan(plan)
+
+
+def test_step_executor_accepts_new_exact_verifications():
+    module = adapter()
+    seen = []
+    class Locator:
+        @property
+        def first(self): return self
+        def wait_for(self, **kwargs): seen.append(kwargs)
+    class Page:
+        def get_by_text(self, text, **kwargs): seen.append((text, kwargs)); return Locator()
+    page = Page()
+    for value in ('Start a temporary session', '0 total', 'Synthetic Cafe'):
+        assert module.perform_step(page, {'action': 'verify', 'value': value}) is True
+    assert (('Start a temporary session', {'exact': True}) in seen
+            and ('0 total', {'exact': True}) in seen
+            and ('Synthetic Cafe', {'exact': True}) in seen)
+
+
 @pytest.mark.parametrize('fail_last', [False, True])
 def test_worker_uses_fresh_contexts_and_reports_bounded_retry(tmp_path, monkeypatch, fail_last):
     import json

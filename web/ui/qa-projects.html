@@ -882,7 +882,7 @@
         projectMode = p.mode || "demo";
         agentPlan = op ? agent : {enabled:false};
         el("planner").hidden = !["restricted_fixture", "omniflow_fixture"].includes(projectMode);
-        el("agent-brief").replaceChildren(...(projectMode === 'omniflow_fixture' ? [new Option('OmniFlow synthetic journeys', 'omniflow synthetic')] : [new Option('Booking submission checks', 'booking submission checks'), new Option('Booking form checks', 'booking form checks')]));
+        el("agent-brief").replaceChildren(...(projectMode === 'omniflow_fixture' ? [new Option('Verify I can start a temporary session.', 'Verify I can start a temporary session.'), new Option('Add a MYR 12.50 expense for Synthetic Cafe and verify it appears in Activity.', 'Add a MYR 12.50 expense for Synthetic Cafe and verify it appears in Activity.'), new Option('OmniFlow synthetic journeys', 'omniflow synthetic')] : [new Option('Booking submission checks', 'booking submission checks'), new Option('Booking form checks', 'booking form checks')]));
         el("agent-provider").value = "fixture";
         el("mode-badge").textContent = projectMode === "omniflow_fixture" ? "OmniFlow offline demo" : projectMode === "restricted_fixture" ? "Restricted demo" : "Demo";
         el("environment-description").textContent = projectMode === "omniflow_fixture" ? "Synthetic OmniFlow only. Execution is blocked until isolation is independently verified. Only reviewed summary fields may be published." : projectMode === "restricted_fixture" ? "Restricted synthetic rehearsal. Save three journeys before running. Only reviewed summary fields can be published." : "Use synthetic data. Until you save a journey, Run test uses the default booking checks.";
@@ -1160,7 +1160,7 @@
           agentPlan = state; sync();
           notice.textContent = "Saved plan approved. Three scripts are available for review.";
         } catch(e) {
-          if (e.message.startsWith("Invalid")) notice.textContent = "The simulated planner supports the bundled booking fixture only.";
+          if (e.message.startsWith("Invalid")) notice.textContent = "The saved plan does not match the approved synthetic criteria. Review every journey and assertion before approving.";
           else error(e);
         }
       };

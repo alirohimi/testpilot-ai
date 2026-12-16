@@ -7,34 +7,92 @@ import time
 ORIGIN = 'http://127.0.0.1:4173'
 
 
-def demo_plan():
-    start = [{'action': 'open', 'value': '/omniflow'}, {'action': 'click', 'target': 'Start session'}]
-    expense = start + [{'action': 'click', 'target': 'Add expense'},
+def _start_steps():
+    return [{'action': 'open', 'value': '/omniflow'}, {'action': 'click', 'target': 'Start session'}]
+
+
+def _expense_steps():
+    return _start_steps() + [{'action': 'click', 'target': 'Add expense'},
         {'action': 'fill', 'target': 'Amount', 'value': '12.50'},
         {'action': 'fill', 'target': 'Merchant', 'value': 'Synthetic Cafe'},
         {'action': 'click', 'target': 'Save expense'}]
+
+
+def _journey(name, steps):
+    return {'name': name, 'safe_retry': False, 'steps': steps}
+
+
+def _verify(value):
+    return {'action': 'verify', 'value': value}
+
+
+def demo_plan():
     return {'journeys': [
-        {'name': 'Start session', 'safe_retry': False, 'steps': start + [{'action': 'verify', 'value': 'Temporary session'}]},
-        {'name': 'Add expense', 'safe_retry': False, 'steps': expense + [{'action': 'verify', 'value': 'Expense saved'}]},
-        {'name': 'Check activity', 'safe_retry': False, 'steps': expense + [{'action': 'click', 'target': 'Activity'}, {'action': 'verify', 'value': '1 total'}]},
+        _journey('Start session', _start_steps() + [_verify('Temporary session')]),
+        _journey('Add expense', _expense_steps() + [_verify('Expense saved')]),
+        _journey('Check activity', _expense_steps() + [{'action': 'click', 'target': 'Activity'}, _verify('1 total')]),
     ]}
 
 
+def temporary_session_plan():
+    return {'journeys': [
+        _journey('Temporary session gate', [{'action': 'open', 'value': '/omniflow'}, _verify('Start a temporary session')]),
+        _journey('Start session', _start_steps() + [_verify('Temporary session')]),
+        _journey('Empty activity', _start_steps() + [{'action': 'click', 'target': 'Activity'}, _verify('0 total')]),
+    ]}
+
+
+def expense_activity_plan():
+    return {'journeys': [
+        _journey('Start session', _start_steps() + [_verify('Temporary session')]),
+        _journey('Add expense', _expense_steps() + [_verify('Expense saved')]),
+        _journey('Check activity', _expense_steps() + [{'action': 'click', 'target': 'Activity'}, _verify('Synthetic Cafe')]),
+    ]}
+
+
+_TEMPLATES = [
+    [{'action': 'open', 'value': '/omniflow'}, _verify('Start a temporary session')],
+    _start_steps() + [_verify('Temporary session')],
+    _start_steps() + [{'action': 'click', 'target': 'Activity'}, _verify('0 total')],
+    _expense_steps() + [_verify('Expense saved')],
+    _expense_steps() + [{'action': 'click', 'target': 'Activity'}, _verify('1 total')],
+    _expense_steps() + [{'action': 'click', 'target': 'Activity'}, _verify('Synthetic Cafe')],
+]
+
+
 def validate_plan(plan):
-    expected = demo_plan()
-    value = copy.deepcopy(plan)
     try:
-        last = value['journeys'][2]['steps'][-1]
-        if last == {'action': 'verify', 'value': '2 total'}:
-            last['value'] = '1 total'
-        for journey in value['journeys']:
+        value = copy.deepcopy(plan)
+        if not isinstance(value, dict) or set(value) != {'journeys'}:
+            raise ValueError('Invalid OmniFlow plan')
+        journeys = value['journeys']
+        if not isinstance(journeys, list) or len(journeys) != 3:
+            raise ValueError('Invalid OmniFlow plan')
+        names = []
+        for journey in journeys:
+            if not isinstance(journey, dict) or set(journey) != {'name', 'safe_retry', 'steps'}:
+                raise ValueError('Invalid OmniFlow plan')
             if type(journey['safe_retry']) is not bool:
-                raise ValueError('Invalid retry')
-            journey['safe_retry'] = False
+                raise ValueError('Invalid OmniFlow plan')
+            name = journey['name']
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError('Invalid OmniFlow plan')
+            names.append(name)
+            steps = journey['steps']
+            if not isinstance(steps, list):
+                raise ValueError('Invalid OmniFlow plan')
+            normalized = []
+            for step in steps:
+                item = copy.deepcopy(step)
+                if item == {'action': 'verify', 'value': '2 total'}:
+                    item['value'] = '1 total'
+                normalized.append(item)
+            if normalized not in _TEMPLATES:
+                raise ValueError('Invalid OmniFlow plan')
+        if len(set(names)) != 3:
+            raise ValueError('Invalid OmniFlow plan')
     except (KeyError, TypeError, IndexError):
         raise ValueError('Invalid OmniFlow plan') from None
-    if value != expected:
-        raise ValueError('Invalid OmniFlow plan')
     return copy.deepcopy(plan)
 
 
@@ -48,9 +106,9 @@ def perform_step(page, step):
         page.locator('input[type=number]').fill('12.50')
     elif step == {'action': 'fill', 'target': 'Merchant', 'value': 'Synthetic Cafe'}:
         page.get_by_placeholder('e.g. Grab').fill('Synthetic Cafe')
-    elif action == 'verify' and step.get('value') in {'Temporary session', 'Expense saved', '1 total', '2 total'}:
+    elif action == 'verify' and step.get('value') in {'Temporary session', 'Expense saved', '1 total', '2 total', '0 total', 'Start a temporary session', 'Synthetic Cafe'}:
         from playwright.sync_api import TimeoutError as BrowserTimeout
-        locator = page.get_by_text(step['value'], exact=step['value'] in {'1 total', '2 total'}).first
+        locator = page.get_by_text(step['value'], exact=step['value'] in {'1 total', '2 total', '0 total', 'Start a temporary session', 'Synthetic Cafe'}).first
         try:
             locator.wait_for(state='visible', timeout=2500)
             return True

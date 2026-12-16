@@ -9,6 +9,7 @@ import re
 from typing import Protocol
 
 from .agentic import propose_booking
+from .omniflow_demo import demo_plan, expense_activity_plan, temporary_session_plan
 
 
 class PlanningError(ValueError):
@@ -26,13 +27,33 @@ ALIASES = {
 def canonical_brief(brief):
     if not isinstance(brief, str):
         raise PlanningError('Unsupported synthetic brief')
-    result = ALIASES.get(brief.strip().casefold())
-    if result is None:
-        raise PlanningError('Unsupported synthetic brief')
-    return result
+    lowered = brief.strip().casefold()
+    result = ALIASES.get(lowered)
+    if result is not None:
+        return result
+    if lowered == 'omniflow synthetic':
+        return 'omniflow synthetic'
+    expense_intent = 'expense' in lowered and (
+        'activity' in lowered or 'appears' in lowered or 'appear' in lowered)
+    if expense_intent:
+        amounts = set(re.findall(r'\b\d+\.\d{2}\b', lowered))
+        if amounts - {'12.50'}:
+            raise PlanningError('Unsupported synthetic brief')
+        if 'cafe' in lowered and 'synthetic cafe' not in lowered:
+            raise PlanningError('Unsupported synthetic brief')
+        return 'omniflow expense in activity'
+    if 'temporary session' in lowered and 'expense' not in lowered:
+        return 'omniflow temporary session'
+    raise PlanningError('Unsupported synthetic brief')
 
 
 def fixture_contract(key):
+    if key == 'omniflow synthetic':
+        return copy.deepcopy(demo_plan())
+    if key == 'omniflow temporary session':
+        return copy.deepcopy(temporary_session_plan())
+    if key == 'omniflow expense in activity':
+        return copy.deepcopy(expense_activity_plan())
     plan = copy.deepcopy(propose_booking())
     if key == 'booking form checks':
         plan['journeys'][2] = {

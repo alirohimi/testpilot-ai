@@ -442,18 +442,13 @@ def propose_agent_plan(project_id: str, request: PlanBrief, user=Depends(operato
         revision = state["revision"]
         db.execute("INSERT INTO agentic_plans(project,generation) VALUES (?,?) ON CONFLICT(project) DO UPDATE SET approved_revision=NULL, approved_suite=NULL, scripts=NULL,generation=excluded.generation", (project_id,generation))
     try:
-        if state['demo_kind'] == 'omniflow':
-            if request.provider != 'fixture' or request.brief.strip().casefold() != 'omniflow synthetic':
-                raise HTTPException(422, 'Choose the local OmniFlow synthetic brief')
-            provider = None
-        else:
-            provider = planner_for(request.provider)
+        provider = planner_for(request.provider)
     except HTTPException:
         raise
     except Exception:
         raise HTTPException(503, "Planner unavailable") from None
     try:
-        suite = omniflow_demo.demo_plan() if provider is None else plan_brief(request.brief, provider)
+        suite = plan_brief(request.brief, provider)
     except PlanningError as exc:
         message = str(exc)
         if message == "Unsupported synthetic brief":

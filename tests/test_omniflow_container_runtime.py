@@ -38,3 +38,14 @@ def test_rehearsal_rejects_wrong_outcome_or_attempt_count():
     assert m.expected_outcomes({'journeys':rows}, True)
     rows[2]['attempts']=1
     assert not m.expected_outcomes({'journeys':rows}, True)
+
+
+def test_diagnostic_reports_only_an_allowlisted_phase(tmp_path):
+    import json
+    m=runtime()
+    (tmp_path/'result.json').write_text(json.dumps({'diagnostic':'OPEN_PAGE', 'secret':'dummy-secret'}))
+    assert m.safe_diagnostic(tmp_path) == 'OPEN_PAGE'
+    (tmp_path/'result.json').write_text(json.dumps({'diagnostic':'dummy-secret'}))
+    assert m.safe_diagnostic(tmp_path) == 'WORKER_UNAVAILABLE'
+    (tmp_path/'result.json').write_text(json.dumps({'text':'PASS · synthetic demo'}))
+    assert m.safe_diagnostic(tmp_path) == 'INCONSISTENT_EVIDENCE'

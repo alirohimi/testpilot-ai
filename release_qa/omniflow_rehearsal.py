@@ -2,6 +2,7 @@
 import json
 import secrets
 import time
+from pathlib import Path
 
 
 def _data(response):
@@ -38,7 +39,19 @@ def expected_outcomes(projection, failure):
         return False
 
 
-def run_rehearsal():
+def safe_diagnostic(stage):
+    allowed = {'BROWSER_START', 'CONTEXT_SETUP', 'OPEN_PAGE', 'CLICK', 'FILL', 'VERIFY', 'EVIDENCE_CAPTURE'}
+    try:
+        result = json.loads((stage / 'result.json').read_text())
+        phase = result.get('diagnostic')
+        if result.get('text', '').split(' · ')[0] in {'PASS', 'NEEDS REVIEW', 'REPRODUCIBLE FAILURE', 'INTERMITTENT'}:
+            return 'INCONSISTENT_EVIDENCE'
+        return phase if phase in allowed else 'WORKER_UNAVAILABLE'
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 'WORKER_UNAVAILABLE'
+
+
+def run_rehearsal(data_root):
     import httpx
     with httpx.Client(base_url='http://127.0.0.1:8765', timeout=5, trust_env=False) as client:
         tokens = []
@@ -58,12 +71,17 @@ def run_rehearsal():
             revision = _data(client.get(base + '/agent-plan'))['revision']
             _data(client.post(base + '/agent-plan/approve', json={'revision':revision}))
             run = _data(client.post(base + '/runs'))['id']
-            for _ in range(700):
+            for attempt in range(700):
                 response = client.get(f'{base}/restricted-review/{run}')
                 if response.status_code == 200:
                     break
                 if response.status_code != 409:
                     response.raise_for_status()
+                if attempt % 10 == 0:
+                    statuses = _data(client.get(base + '/restricted-runs'))
+                    if any(row['id'] == run and row['status'] == 'BLOCKED' for row in statuses):
+                        print('Synthetic worker diagnostic:', safe_diagnostic(Path(data_root) / 'projects' / project / run), flush=True)
+                        raise RuntimeError('Synthetic run blocked')
                 time.sleep(.1)
             else:
                 raise RuntimeError('Run is blocked or incomplete')

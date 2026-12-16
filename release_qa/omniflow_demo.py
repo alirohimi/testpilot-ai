@@ -84,11 +84,14 @@ def _worker(stage, journeys):
     from playwright.sync_api import sync_playwright
     checks = []
     failed = []
+    phase = 'BROWSER_START'
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=shutil.which('chromium'), args=['--disable-background-networking', '--disable-component-update', '--disable-sync'])
             def attempt(journey, retry=False):
+                nonlocal phase
                 started = time.monotonic()
+                phase = 'CONTEXT_SETUP'
                 context = browser.new_context(service_workers='block')
                 context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(ORIGIN + '/') and route.request.method == 'GET' and route.request.redirected_from is None else route.abort())
                 if not hasattr(context, 'route_web_socket'):
@@ -98,8 +101,10 @@ def _worker(stage, journeys):
                 page.set_default_timeout(8000)
                 passed = False
                 for step in journey['steps']:
+                    phase = {'open':'OPEN_PAGE','click':'CLICK','fill':'FILL','verify':'VERIFY'}[step['action']]
                     passed = perform_step(page, step)
                 proof = f'{len(checks)}-flow.png'
+                phase = 'EVIDENCE_CAPTURE'
                 page.screenshot(path=stage / proof, mask=[page.locator('input,textarea')])
                 checks.append({'journey': journey['name'], 'passed': passed, 'proof': proof,
                     'attempt': 2 if retry else 1, 'elapsed_ms': min(30000, int((time.monotonic()-started)*1000))})
@@ -113,7 +118,9 @@ def _worker(stage, journeys):
             browser.close()
     except Exception:
         status = 'BLOCKED'
-    (stage / 'result.json').write_text(json.dumps({'text': status + ' · synthetic demo', 'checks': checks}))
+    result = {'text': status + ' · synthetic demo', 'checks': checks}
+    if status == 'BLOCKED': result['diagnostic'] = phase
+    (stage / 'result.json').write_text(json.dumps(result))
 
 
 def run_suite(stage, journeys):

@@ -72,6 +72,23 @@ def test_boundary_is_unconditionally_closed():
         module.run_suite(None, module.demo_plan()['journeys'])
 
 
+def test_worker_reports_safe_failure_phase_without_exception_text(tmp_path, monkeypatch):
+    import json
+    import sys
+    from types import SimpleNamespace
+    module = adapter()
+    class Driver:
+        def __enter__(self):
+            def fail(**kwargs): raise RuntimeError('dummy-private-error-text')
+            return SimpleNamespace(chromium=SimpleNamespace(launch=fail))
+        def __exit__(self, *args): pass
+    monkeypatch.setitem(sys.modules, 'playwright.sync_api', SimpleNamespace(sync_playwright=lambda:Driver()))
+    module._worker(tmp_path, module.demo_plan()['journeys'])
+    report=json.loads((tmp_path/'result.json').read_text())
+    assert report['diagnostic'] == 'BROWSER_START'
+    assert 'dummy-private-error-text' not in json.dumps(report)
+
+
 @pytest.mark.parametrize('fail_last', [False, True])
 def test_worker_uses_fresh_contexts_and_reports_bounded_retry(tmp_path, monkeypatch, fail_last):
     import json

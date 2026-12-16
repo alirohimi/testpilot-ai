@@ -45,7 +45,7 @@ def main():
                 else:
                     raise RuntimeError('Local demo service unavailable')
             from release_qa.omniflow_rehearsal import run_rehearsal
-            run_rehearsal()
+            run_rehearsal(directory + '/runs')
             return 0
         except Exception:
             print('BLOCKED: local rehearsal incomplete or review declined.', flush=True)

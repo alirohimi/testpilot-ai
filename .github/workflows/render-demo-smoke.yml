@@ -1,0 +1,112 @@
+name: Synthetic Render image smoke
+on:
+  push:
+    branches: [codex/render-synthetic-demo]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/codex/render-synthetic-demo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build demo image
+        run: docker build --file Dockerfile.demo --tag testpilot-demo-smoke .
+      - name: Check gate and synthetic evidence
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import secrets
+          import subprocess
+          import tempfile
+          import time
+          import urllib.error
+          import urllib.request
+
+          gate = secrets.token_hex(32)
+          password = secrets.token_hex(32)
+          signing = secrets.token_hex(32)
+          for value in (gate, password, signing):
+              print('::add-mask::' + value, flush=True)
+          name = 'testpilot-smoke-' + os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT']
+          with tempfile.NamedTemporaryFile(mode='w', delete=False) as envfile:
+              envfile.write('DEMO_GATE_PASSWORD=' + gate + '\n')
+              envfile.write('DEMO_LOGIN_PASSWORD=' + password + '\n')
+              envfile.write('SECRET_KEY=' + signing + '\n')
+              envfile.write('ALLOWED_ORIGINS=https://demo.invalid\n')
+              envfile_path = envfile.name
+          os.chmod(envfile_path, 0o600)
+          base = 'http://127.0.0.1:18080'
+
+          def request(path, method='GET', data=None, headers=None):
+              body = json.dumps(data).encode() if data is not None else None
+              req = urllib.request.Request(base + path, data=body, method=method,
+                                           headers={'Content-Type': 'application/json', **(headers or {})})
+              try:
+                  with urllib.request.urlopen(req, timeout=10) as response:
+                      return response.status, response.headers, response.read()
+              except urllib.error.HTTPError as error:
+                  return error.code, error.headers, error.read()
+
+          try:
+              subprocess.run(['docker', 'run', '--detach', '--name', name, '--env-file', envfile_path,
+                              '--publish', '127.0.0.1:18080:8000', 'testpilot-demo-smoke'],
+                             check=True, stdout=subprocess.DEVNULL)
+              for attempt in range(120):
+                  try:
+                      if request('/health')[0] == 200:
+                          break
+                  except (urllib.error.URLError, TimeoutError):
+                      pass
+                  time.sleep(1)
+              else:
+                  raise AssertionError('Container health did not become ready')
+              for path in ('/', '/testpilot-ai/qa-projects.html', '/release-qa/projects',
+                           '/release-qa/projects/' + '0'*32 + '/runs/' + '0'*32 + '/evidence/0-flow.png'):
+                  assert request(path)[0] == 401, 'Unauthenticated access was not denied'
+              basic = base64.b64encode(('operator:' + gate).encode()).decode()
+              status, response_headers, _ = request('/', headers={'Authorization': 'Basic ' + basic})
+              assert status == 200
+              cookie = response_headers['Set-Cookie'].split(';', 1)[0]
+              print('::add-mask::' + cookie, flush=True)
+              headers = {'Cookie': cookie}
+              assert request('/api/v1/auth/register', 'POST', {}, headers)[0] == 404
+              status, _, body = request('/api/v1/auth/login', 'POST',
+                                         {'email': 'operator@demo.invalid', 'password': password}, headers)
+              assert status == 200, 'Demo sign-in failed'
+              token = json.loads(body)['access_token']
+              print('::add-mask::' + token, flush=True)
+              headers['Authorization'] = 'Bearer ' + token
+              status, _, body = request('/release-qa/projects', 'POST', {'name': 'Smoke Demo'}, headers)
+              assert status == 200, 'Project creation failed'
+              project = json.loads(body)['id']
+              flow = {'steps': [{'action': 'open', 'value': '/support'},
+                                {'action': 'fill', 'target': 'Issue', 'value': 'Synthetic'},
+                                {'action': 'click', 'target': 'Send request'},
+                                {'action': 'verify', 'value': 'Request received'}]}
+              assert request('/release-qa/projects/' + project + '/flow', 'PUT', flow, headers)[0] == 200
+              assert request('/release-qa/projects/' + project + '/runs', 'POST', headers=headers)[0] == 200
+              for attempt in range(60):
+                  status, _, body = request('/release-qa/projects/' + project + '/results', headers=headers)
+                  assert status == 200
+                  result = json.loads(body)[0]
+                  if result['status'] != 'RUNNING':
+                      break
+                  time.sleep(1)
+              assert result['status'] == 'PASS', 'Synthetic check did not pass'
+              proof = result['checks'][0]['proof']
+              path = '/release-qa/projects/' + project + '/runs/' + result['id'] + '/evidence/' + proof
+              status, _, png = request(path, headers=headers)
+              assert status == 200 and png.startswith(b'\x89PNG'), 'PNG evidence missing'
+              assert request(path)[0] == 401, 'Evidence was accessible without the gate'
+              print('Verified container health, access gate, demo login, synthetic PASS and protected PNG.')
+          finally:
+              os.unlink(envfile_path)
+              subprocess.run(['docker', 'rm', '--force', name], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, check=False)
+          PY

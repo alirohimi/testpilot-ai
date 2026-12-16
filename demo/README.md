@@ -8,8 +8,7 @@ bootstrap, invitations and the existing SaaS pages are disabled in the demo
 wrapper. All browser checks use bundled fixtures. They do not access the network.
 
 Render provisions three independent values using `generateValue`. Retrieve the
-values privately from the service environment. Use `operator` as the gate name
-and `DEMO_GATE_PASSWORD` as its password. Then sign in using
+values privately from the service environment. Enter `DEMO_GATE_PASSWORD` in the responsive unlock form. Then sign in using
 `operator@demo.invalid` and `DEMO_LOGIN_PASSWORD`. `SECRET_KEY` signs sessions.
 Never put these values in a URL or source control. The service refuses to start
 if any secret is missing or too short. Keep the Render environment private and

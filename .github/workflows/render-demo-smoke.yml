@@ -18,7 +18,6 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
-          import base64
           import json
           import os
           import secrets
@@ -27,6 +26,7 @@ jobs:
           import time
           import urllib.error
           import urllib.request
+          import urllib.parse
 
           gate = secrets.token_hex(32)
           password = secrets.token_hex(32)
@@ -43,12 +43,18 @@ jobs:
           os.chmod(envfile_path, 0o600)
           base = 'http://127.0.0.1:18080'
 
-          def request(path, method='GET', data=None, headers=None):
-              body = json.dumps(data).encode() if data is not None else None
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect)
+
+          def request(path, method='GET', data=None, headers=None, form=False):
+              body = (urllib.parse.urlencode(data).encode() if form else json.dumps(data).encode()) if data is not None else None
+              content_type = 'application/x-www-form-urlencoded' if form else 'application/json'
               req = urllib.request.Request(base + path, data=body, method=method,
-                                           headers={'Content-Type': 'application/json', **(headers or {})})
+                                           headers={'Content-Type': content_type, **(headers or {})})
               try:
-                  with urllib.request.urlopen(req, timeout=10) as response:
+                  with opener.open(req, timeout=10) as response:
                       return response.status, response.headers, response.read()
               except urllib.error.HTTPError as error:
                   return error.code, error.headers, error.read()
@@ -66,15 +72,24 @@ jobs:
                   time.sleep(1)
               else:
                   raise AssertionError('Container health did not become ready')
-              for path in ('/', '/testpilot-ai/qa-projects.html', '/release-qa/projects',
+              for path in ('/', '/testpilot-ai/qa-projects.html'):
+                  status, response_headers, _ = request(path)
+                  assert status == 303 and response_headers['Location'] == '/unlock'
+                  assert 'WWW-Authenticate' not in response_headers
+              for path in ('/release-qa/projects',
                            '/release-qa/projects/' + '0'*32 + '/runs/' + '0'*32 + '/evidence/0-flow.png'):
-                  assert request(path)[0] == 401, 'Unauthenticated access was not denied'
-              basic = base64.b64encode(('operator:' + gate).encode()).decode()
-              status, response_headers, _ = request('/', headers={'Authorization': 'Basic ' + basic})
-              assert status == 200
+                  status, response_headers, _ = request(path)
+                  assert status == 401 and 'WWW-Authenticate' not in response_headers
+              status, response_headers, body = request('/unlock', 'POST', {'password': 'incorrect'}, form=True)
+              assert status == 401 and b'Invalid access password' in body
+              assert 'WWW-Authenticate' not in response_headers and 'Set-Cookie' not in response_headers
+              assert request('/release-qa/projects')[0] == 401
+              status, response_headers, _ = request('/unlock', 'POST', {'password': gate}, form=True)
+              assert status == 303 and response_headers['Location'] == '/'
               cookie = response_headers['Set-Cookie'].split(';', 1)[0]
               print('::add-mask::' + cookie, flush=True)
               headers = {'Cookie': cookie}
+              assert request('/', headers=headers)[0] == 200
               assert request('/api/v1/auth/register', 'POST', {}, headers)[0] == 404
               status, _, body = request('/api/v1/auth/login', 'POST',
                                          {'email': 'operator@demo.invalid', 'password': password}, headers)
@@ -104,7 +119,7 @@ jobs:
               status, _, png = request(path, headers=headers)
               assert status == 200 and png.startswith(b'\x89PNG'), 'PNG evidence missing'
               assert request(path)[0] == 401, 'Evidence was accessible without the gate'
-              print('Verified container health, access gate, demo login, synthetic PASS and protected PNG.')
+              print('Verified container health, unlock form, demo login, synthetic PASS and protected PNG.')
           finally:
               os.unlink(envfile_path)
               subprocess.run(['docker', 'rm', '--force', name], stdout=subprocess.DEVNULL,

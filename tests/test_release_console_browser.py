@@ -4,6 +4,7 @@ import os
 import socket
 import subprocess
 import time
+import sys
 
 import httpx
 import pytest
@@ -11,7 +12,8 @@ import pytest
 playwright = pytest.importorskip("playwright.sync_api")
 
 
-def test_mobile_operator_workflow(tmp_path):
+@pytest.mark.parametrize("viewport", [{"width": 390, "height": 844}, {"width": 1440, "height": 900}])
+def test_operator_workflow(tmp_path, viewport):
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -27,7 +29,7 @@ def test_mobile_operator_workflow(tmp_path):
     env.pop("TESTING", None)
     proc = subprocess.Popen(
         [
-            ".venv/bin/python",
+            sys.executable,
             "-m",
             "uvicorn",
             "api.main:app",
@@ -61,7 +63,8 @@ def test_mobile_operator_workflow(tmp_path):
         client_token = response.json()["access_token"]
         with playwright.sync_playwright() as p:
             browser = p.chromium.launch(executable_path="/usr/bin/chromium")
-            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page = browser.new_page(viewport=viewport)
+            page.set_default_timeout(6000)
             page.goto(base + "/testpilot-ai/release-qa.html")
             page.evaluate('(token) => localStorage.setItem("tp_token", token)', token)
             page.reload()
@@ -125,6 +128,9 @@ def test_mobile_operator_workflow(tmp_path):
             page.goto(base + "/testpilot-ai/qa-projects.html")
             page.locator("#name").fill("Project One")
             page.get_by_role("button", name="Create project").click()
+            page.get_by_text("Legacy demo checks", exact=True).first.click()
+            assert page.locator("#environment").input_value() == "demo"
+            assert page.locator("#environment option").nth(1).is_disabled()
             page.locator("#s1").select_option("booking")
             page.locator("#s2").select_option("login")
             page.locator("#time").select_option("09:00")
@@ -133,12 +139,13 @@ def test_mobile_operator_workflow(tmp_path):
             page.locator("#client").fill("2")
             page.get_by_role("button", name="Add client to project").click()
             page.get_by_text("Client added.").wait_for()
-            page.get_by_role("button", name="Run synthetic demo").click()
+            page.get_by_role("button", name="Run test").click()
             page.get_by_role("button", name="Approve for clients").wait_for(
                 timeout=30000
             )
             page.get_by_role("button", name="Approve for clients").click()
-            page.get_by_text("Result approved.").wait_for()
+            page.get_by_text("Result approved.", exact=False).wait_for()
+            page.get_by_text("Shared with assigned clients").first.wait_for()
             client_page.goto(base + "/testpilot-ai/qa-projects.html")
             client_page.get_by_role("button", name="Project One · client").click()
             client_page.get_by_text(
@@ -148,7 +155,7 @@ def test_mobile_operator_workflow(tmp_path):
                 "document.querySelectorAll('#results img').length === 3"
             )
             assert (
-                client_page.get_by_role("button", name="Run synthetic demo").count()
+                client_page.get_by_role("button", name="Run test").count()
                 == 0
             )
             assert client_page.locator("#owner-setup").is_hidden()
@@ -157,37 +164,67 @@ def test_mobile_operator_workflow(tmp_path):
                 "document.documentElement.scrollWidth <= innerWidth"
             )
             page.goto(base + "/testpilot-ai/qa-projects.html")
-            page.locator("#name").fill("Support Desk")
-            page.get_by_role("button", name="Create project").click()
-            page.get_by_role("button", name="Add step").click()
-            page.get_by_label("Route 1").select_option("/support")
-            page.get_by_role("button", name="Add step").click()
-            page.get_by_label("Action 2").select_option("fill")
-            page.get_by_label("Target 2").fill("Issue")
-            page.get_by_label("Value 2").fill("Demo issue")
-            page.get_by_role("button", name="Add step").click()
-            page.get_by_label("Action 3").select_option("click")
-            page.get_by_label("Target 3").fill("Send request")
-            page.get_by_role("button", name="Add step").click()
-            page.get_by_label("Action 4").select_option("verify")
-            page.get_by_label("Value 4").fill("Request received")
-            page.get_by_role("button", name="Validate and save flow").click()
-            page.get_by_text("Flow validated and saved.").wait_for()
-            page.reload()
-            page.get_by_role("button", name="Support Desk · operator").click()
-            assert page.get_by_label("Target 2").input_value() == "Issue"
+            def button(name):
+                return page.get_by_role("button", name=name, exact=True)
+
+            def build(name, route, label, value, action, expected):
+                page.locator("#name").fill(name)
+                button("Create project").click()
+                button("Build journey").click()
+                for i, kind in enumerate(["open", "fill", "verify", "click"], 1):
+                    page.locator("#add-step").click()
+                    page.get_by_label(f"Action {i}").select_option(kind)
+                    if i == 1:
+                        page.get_by_label("Route 1").select_option(route)
+                    if i == 2:
+                        page.get_by_label("Target 2").fill(label)
+                        page.get_by_label("Value 2").fill(value)
+                    if i == 3:
+                        page.get_by_label("Value 3").fill(expected)
+                    if i == 4:
+                        page.get_by_label("Target 4").fill(action)
+                    button("Done").click()
+                assert button("Run test").is_disabled()
+                third = page.locator('[data-step-card="2"]')
+                fourth = page.locator('[data-step-card="3"]')
+                third.drag_to(fourth)
+                assert "Click" in third.inner_text()
+                third.press("Alt+ArrowDown")
+                assert "Verify text" in third.inner_text()
+                fourth.click()
+                button("Move step 4 up").click()
+                button("Done").click()
+                button("Validate and save flow").click()
+                page.get_by_text("Flow validated and saved.").wait_for()
+                page.reload()
+                button(name + " · operator").click()
+                third.wait_for()
+                assert action in third.inner_text() and expected in fourth.inner_text()
+                assert value in page.locator('[data-step-card="1"]').inner_text()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.screenshot(path=tmp_path / f"{name}-{viewport['width']}.png")
+                page.locator('[data-step-card="1"]').click()
+                assert page.get_by_label("Target 2").input_value() == label
+                assert page.locator("#flow-steps input:visible").count() == 2
+                if viewport["width"] == 390:
+                    assert page.locator("#sheet").is_visible()
+                    page.screenshot(path=tmp_path / f"{name}-sheet.png")
+                button("Done").click()
+                button("Settings").click()
+
+            build("Support Desk", "/support", "Issue", "Demo issue", "Send request", "Request received")
             page.get_by_role("button", name="Create private client invitation").click()
             page.get_by_text("Private invitation created.", exact=False).wait_for()
             invitation = page.locator("#invite-link").input_value()
             client_page.goto(invitation)
             client_page.get_by_role("button", name="Accept invitation").click()
             client_page.get_by_text("Invitation accepted.").wait_for()
-            page.get_by_role("button", name="Run synthetic demo").click()
+            page.get_by_role("button", name="Run test").click()
             page.get_by_role("button", name="Approve for clients").wait_for(
                 timeout=30000
             )
             page.get_by_role("button", name="Approve for clients").click()
-            page.get_by_text("Result approved.").wait_for()
+            page.get_by_text("Result approved.", exact=False).wait_for()
             client_page.goto(base + "/testpilot-ai/qa-projects.html")
             client_page.get_by_role("button", name="Support Desk · client").click()
             client_page.get_by_text(
@@ -196,28 +233,15 @@ def test_mobile_operator_workflow(tmp_path):
             client_page.locator("#results img").first.wait_for()
             assert client_page.locator("#flow-steps").is_hidden()
             page.goto(base + "/testpilot-ai/qa-projects.html")
-            page.locator("#name").fill("Studio Flow")
-            page.get_by_role("button", name="Create project").click()
-            page.get_by_role("button", name="Add step").click()
-            page.get_by_role("button", name="Add step").click()
-            page.get_by_label("Target 2").fill("Name")
-            page.get_by_label("Value 2").fill("Demo")
-            page.get_by_role("button", name="Add step").click()
-            page.get_by_label("Action 3").select_option("click")
-            page.get_by_label("Target 3").fill("Book")
-            page.get_by_role("button", name="Add step").click()
-            page.get_by_label("Action 4").select_option("verify")
-            page.get_by_label("Value 4").fill("Booking confirmed")
-            page.get_by_role("button", name="Validate and save flow").click()
-            page.get_by_text("Flow validated and saved.").wait_for()
+            build("Studio Flow", "/booking", "Name", "Demo", "Book", "Booking confirmed")
             page.locator("#client").fill("2")
             page.get_by_role("button", name="Add client to project").click()
-            page.get_by_role("button", name="Run synthetic demo").click()
+            page.get_by_role("button", name="Run test").click()
             page.get_by_role("button", name="Approve for clients").wait_for(
                 timeout=30000
             )
             page.get_by_role("button", name="Approve for clients").click()
-            page.get_by_text("Result approved.").wait_for()
+            page.get_by_text("Result approved.", exact=False).wait_for()
             client_page.goto(base + "/testpilot-ai/qa-projects.html")
             client_page.get_by_role("button", name="Studio Flow · client").click()
             client_page.get_by_text(

@@ -158,3 +158,33 @@ def test_bootstrap_denied_from_nonlocal_client(client, monkeypatch, tmp_path):
         )
     finally:
         app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_results_include_persisted_approval_state(client, monkeypatch, tmp_path):
+    import time
+    from types import SimpleNamespace
+    from api.auth import get_current_user
+    from api.main import app
+
+    monkeypatch.setenv("RELEASE_QA_HOME", str(tmp_path))
+    monkeypatch.setenv("RELEASE_QA_OPERATOR_IDS", "1")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1)
+    try:
+        project = client.post('/release-qa/projects', json={'name': 'Sharing'}).json()['id']
+        client.put(f'/release-qa/projects/{project}/clients/2')
+        run = client.post(f'/release-qa/projects/{project}/runs').json()['id']
+        for _ in range(200):
+            result = client.get(f'/release-qa/projects/{project}/results').json()[0]
+            if result['status'] != 'RUNNING':
+                break
+            time.sleep(.1)
+        assert result['approved'] is False
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=2)
+        assert client.get(f'/release-qa/projects/{project}/results').json() == []
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1)
+        assert client.put(f'/release-qa/projects/{project}/runs/{run}/approve').status_code == 200
+        assert client.get(f'/release-qa/projects/{project}/results').json()[0]['approved'] is True
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=2)
+        assert client.get(f'/release-qa/projects/{project}/results').json()[0]['approved'] is True
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)

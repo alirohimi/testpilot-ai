@@ -1,4 +1,5 @@
 import os
+import sys
 import socket
 import subprocess
 import time
@@ -25,7 +26,7 @@ def test_local_owner_setup_is_single_use(tmp_path):
     env.pop("RELEASE_QA_OPERATOR_IDS", None)
     process = subprocess.Popen(
         [
-            ".venv/bin/python",
+            sys.executable,
             "-m",
             "uvicorn",
             "api.main:app",
@@ -74,6 +75,7 @@ def test_local_owner_setup_is_single_use(tmp_path):
             page.locator("#name").fill("New workspace")
             page.get_by_role("button", name="Create project").click()
             page.get_by_role("heading", name="New workspace").wait_for()
+            page.get_by_role("button", name="Projects", exact=True).click()
             page.get_by_role(
                 "button", name="Create private operator invitation"
             ).click()

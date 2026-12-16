@@ -421,7 +421,7 @@ def results(project_id: str, user=Depends(get_current_user)):
             + ("" if p["owner"] == user.id else " AND approved=1"),
             (project_id,),
         ).fetchall()
-    return [report(project_id, r["id"]) for r in records]
+    return [{**report(project_id, r["id"]), "approved": bool(r["approved"])} for r in records]
 
 
 @router.put("/{project_id}/runs/{run_id}/approve")

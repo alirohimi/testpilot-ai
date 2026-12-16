@@ -19,3 +19,8 @@ tests/
 deploy-gh-pages.sh
 scripts/
 docker-compose.yml
+
+qa-results/
+qa-console-data/
+*.sqlite3
+*.sqlite3-*

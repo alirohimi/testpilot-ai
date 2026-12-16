@@ -48,10 +48,11 @@ prod = [
 
 [tool.setuptools.packages.find]
 where = [".", "src"]
-include = ["api*", "testpilot_ai*"]
+include = ["api*", "testpilot_ai*", "release_qa*"]
 
 [tool.setuptools.package-data]
 api = ["*.html", "*.js", "*.css"]
+release_qa = ["demo.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

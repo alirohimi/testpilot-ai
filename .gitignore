@@ -60,3 +60,5 @@ Thumbs.db
 testpilot.db
 supabase/.temp/
 /qa-results/
+
+/qa-console-data/

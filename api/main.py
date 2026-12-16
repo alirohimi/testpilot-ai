@@ -145,6 +145,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from .release_console import router as release_console_router
+
+app.include_router(release_console_router)
+
+from .qa_projects import router as qa_projects_router
+
+app.include_router(qa_projects_router)
+
 # Mount static files (HTML/CSS/JS)
 _ui_root = os.path.join(os.path.dirname(os.path.dirname(__file__)), "web", "ui")
 if os.path.isdir(_ui_root):

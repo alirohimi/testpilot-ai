@@ -1,56 +1,20 @@
-# TestPilot AI — free-tier, high-quality deployment stack
-#
-#   App  : Render FREE web service (Python 3.13, uvicorn on $PORT)
-#   DB   : Supabase (managed, free-tier Postgres) via DATABASE_URL env var
-#   Cache: none (app auto-falls back to in-memory rate limiting — no Redis needed)
-#
-# No paid Render Postgres/Redis is provisioned, so the whole thing runs on free tiers.
-
 services:
-  # ── Web app ──────────────────────────────────────────────────────────────
   - type: web
-    name: testpilot-ai
-    runtime: python
-    pythonVersion: "3.13"
-    region: oregon
+    name: testpilot-synthetic-demo
+    runtime: docker
+    dockerfilePath: ./Dockerfile.demo
     plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
-      # Supabase Postgres (free-tier). Verified live URL (IPv4 pooler, ap-southeast-2):
-      # postgresql+psycopg2://testpilot_app.ijwpyikcbqdskuynwsuz:<ROLE_PASSWORD>@aws-0-ap-southeast-2.pooler.supabase.com:6543/postgres?sslmode=require
-      # NOTE: use port 6543 (session pooling) because SQLAlchemy keeps pooled,
-      # long-lived connections; 5432 is transaction pooling and errors on
-      # multi-statement transactions. Role password lives in .env only.
-      - key: DATABASE_URL
-        sync: false
-      # App secret — auto-generated if left blank
       - key: SECRET_KEY
         generateValue: true
-      # CORS allowlist — set to your frontend origin(s); comma-separated.
-      # Leave unset in dev; MUST be set in production (never "*").
+      - key: DEMO_GATE_PASSWORD
+        generateValue: true
+      - key: DEMO_LOGIN_PASSWORD
+        generateValue: true
+      - key: RELEASE_QA_HOME
+        value: /tmp/testpilot-qa
+      - key: DATABASE_URL
+        value: sqlite:////tmp/testpilot-demo.db
       - key: ALLOWED_ORIGINS
-        sync: false
-      # Structured logging (machine-parseable JSON for Render's log viewer)
-      - key: LOG_FORMAT
-        value: "json"
-      - key: LOG_LEVEL
-        value: "INFO"
-      # LLM / payments keys (optional, sync=false so Render never auto-fills)
-      - key: OPENAI_API_KEY
-        sync: false
-      - key: STRIPE_SECRET_KEY
-        sync: false
-      - key: STRIPE_WEBHOOK_SECRET
-        sync: false
-      # Sentry (optional error tracking; app no-ops when SENTRY_DSN is empty)
-      - key: SENTRY_DSN
-        sync: false
-      # Disable Redis — the app uses its in-memory fallback automatically
-      - key: REDIS_URL
-        value: ""
-
-# No paid Render Postgres or Redis is provisioned; data lives in Supabase.
-# The app's database layer (api/database.py) already supports Postgres via
-# DATABASE_URL — pool tuning is applied only for non-SQLite URLs.
+        value: https://demo.invalid

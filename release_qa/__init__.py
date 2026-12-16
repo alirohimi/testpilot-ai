@@ -41,24 +41,28 @@ def deploy(root, build, scenario="normal"):
     return stage
 
 
-def observe(page, stage, journey, scenario, index):
+def observe(page, stage, journey, scenario, index, booking_time="14:00", retry=False):
     # Replay prerequisites on a fresh synthetic page. No persistent writes.
     page.goto("https://demo.invalid/")
     page.get_by_label("Demo account").fill("demo")
     page.get_by_text("Sign in").click()
     if journey != "login":
-        page.get_by_label("Time").select_option("14:00")
+        page.get_by_label("Time").select_option(booking_time)
         if journey == "booking":
-            if scenario == "repeat" or (scenario == "intermittent" and index == 1):
+            if scenario == "repeat" or (scenario == "intermittent" and not retry):
                 page.evaluate("window.fault='Unavailable'")
             elif scenario == "missing":
                 page.evaluate("window.fault=''")
         page.get_by_text("Reserve").click()
     if journey == "confirmation":
         page.get_by_text("Confirm reservation").click()
-    expected = EXPECTED[journey]
+    expected = f"Reserved {booking_time}" if journey == "booking" else EXPECTED[journey]
     raw = page.locator("output").inner_text()
-    actual = raw if raw in (*EXPECTED.values(), "Unavailable") else "unknown"
+    actual = (
+        raw
+        if raw in (*EXPECTED.values(), "Reserved 09:00", "Unavailable")
+        else "unknown"
+    )
     proof = f"{index}-{journey}.png"
     page.screenshot(path=stage / proof)
     row = dict(
@@ -75,16 +79,24 @@ def observe(page, stage, journey, scenario, index):
     return row
 
 
-def assess(page, stage, scenario, checks):
-    for journey in EXPECTED:
-        checks.append(observe(page, stage, journey, scenario, len(checks)))
+def assess(
+    page, stage, scenario, checks, retry_limit=1, booking_time="14:00", steps=None
+):
+    for journey in steps or EXPECTED:
+        checks.append(
+            observe(page, stage, journey, scenario, len(checks), booking_time)
+        )
     failed = [r for r in checks if not r["passed"]]
     if not failed:
         return "PASS"
     if len(failed) != 1 or failed[0]["actual"] == "unknown":
         return "NEEDS REVIEW"
+    if retry_limit == 0:
+        return "NEEDS REVIEW"
     first = failed[0]
-    retry = observe(page, stage, first["journey"], scenario, len(checks))
+    retry = observe(
+        page, stage, first["journey"], scenario, len(checks), booking_time, retry=True
+    )
     checks.append(retry)
     if retry["passed"]:
         return "INTERMITTENT"
@@ -93,7 +105,7 @@ def assess(page, stage, scenario, checks):
     return "NEEDS REVIEW"
 
 
-def worker(stage):
+def worker(stage, retry_limit=1, booking_time="14:00", steps=None):
     from playwright.sync_api import sync_playwright
 
     checks = []
@@ -116,7 +128,7 @@ def worker(stage):
                 route.abort()
 
         page.context.route("**/*", intercept)
-        status = assess(page, stage, scenario, checks)
+        status = assess(page, stage, scenario, checks, retry_limit, booking_time, steps)
         browser.close()
     (stage / "result.json").write_text(json.dumps([status, checks]))
 
@@ -150,7 +162,7 @@ def local_slack(stage, path, status, checks, reason):
     temp.replace(path)
 
 
-def run(stage, seconds=30):
+def run(stage, seconds=30, retry_limit=1, booking_time="14:00", steps=None):
     path = stage / "slack.json"
     with (stage / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -160,7 +172,7 @@ def run(stage, seconds=30):
         result.unlink(missing_ok=True)
         status, checks, reason = "BLOCKED", [], "Staging or browser unavailable"
         process = multiprocessing.get_context("spawn").Process(
-            target=worker, args=(stage,)
+            target=worker, args=(stage, retry_limit, booking_time, steps)
         )
         process.start()
         process.join(max(0, min(seconds, 30)))

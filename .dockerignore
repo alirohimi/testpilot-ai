@@ -1,0 +1,26 @@
+# VCS / caches
+.git
+.gitignore
+.pytest_cache
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local data / secrets
+testpilot.db
+*.db
+.env
+.env.*
+
+# Dev / test / docs (not needed at runtime)
+tests/
+.github/
+deploy-gh-pages.sh
+scripts/
+docker-compose.yml
+
+qa-results/
+qa-console-data/
+*.sqlite3
+*.sqlite3-*

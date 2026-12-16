@@ -1,0 +1,124 @@
+import copy
+import importlib
+import pytest
+
+
+def adapter():
+    try:
+        return importlib.import_module('release_qa.omniflow_demo')
+    except ModuleNotFoundError:
+        pytest.fail('Dedicated OmniFlow demo adapter is missing')
+
+
+def test_catalog_has_three_resettable_fixed_journeys_and_rejects_scope_changes():
+    module = adapter()
+    plan = module.demo_plan()
+    assert len(plan['journeys']) == 3
+    assert [j['name'] for j in plan['journeys']] == ['Start session', 'Add expense', 'Check activity']
+    assert all(j['steps'][0] == {'action': 'open', 'value': '/omniflow'} for j in plan['journeys'])
+    assert module.validate_plan(plan) == plan
+    changed = copy.deepcopy(plan)
+    changed['journeys'][0]['steps'][0]['value'] = 'https://example.invalid/'
+    with pytest.raises(ValueError): module.validate_plan(changed)
+    changed = copy.deepcopy(plan)
+    changed['journeys'][2]['steps'][-1]['value'] = '2 total'
+    assert module.validate_plan(changed) == changed
+    changed['journeys'][2]['steps'][-1]['value'] = 'arbitrary text'
+    with pytest.raises(ValueError): module.validate_plan(changed)
+
+
+def test_step_executor_uses_fixed_dom_operations():
+    module = adapter()
+    calls = []
+    class Locator:
+        @property
+        def first(self): return self
+        def click(self): calls.append(('click',))
+        def fill(self, value): calls.append(('fill', value))
+        def wait_for(self, **kwargs): calls.append(('wait',))
+        def is_visible(self): calls.append(('visible',)); return True
+    class Page:
+        def goto(self, url, **kwargs): calls.append(('goto', url))
+        def get_by_role(self, role, **kwargs): calls.append(('role', role, kwargs)); return Locator()
+        def get_by_text(self, text, **kwargs): calls.append(('text', text, kwargs)); return Locator()
+        def get_by_placeholder(self, value): calls.append(('placeholder', value)); return Locator()
+        def locator(self, selector): calls.append(('selector', selector)); return Locator()
+    page = Page()
+    for journey in module.demo_plan()['journeys']:
+        for step in journey['steps']:
+            assert module.perform_step(page, step) is not False
+    assert ('goto', 'http://127.0.0.1:4173/') in calls
+    assert ('selector', 'input[type=number]') in calls
+    assert ('placeholder', 'e.g. Grab') in calls
+    assert ('fill', '12.50') in calls and ('fill', 'Synthetic Cafe') in calls
+    assert ('wait',) in calls
+
+
+def test_missing_business_assertion_is_failure_not_worker_error():
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+    class Locator:
+        @property
+        def first(self): return self
+        def wait_for(self, **kwargs): raise BrowserTimeout('dummy timeout')
+    class Page:
+        def get_by_text(self, *args, **kwargs): return Locator()
+    assert adapter().perform_step(Page(), {'action':'verify', 'value':'2 total'}) is False
+
+
+def test_boundary_is_unconditionally_closed():
+    module = adapter()
+    assert module.boundary_verified() is False
+    with pytest.raises(RuntimeError, match='isolation'):
+        module.run_suite(None, module.demo_plan()['journeys'])
+
+
+@pytest.mark.parametrize('fail_last', [False, True])
+def test_worker_uses_fresh_contexts_and_reports_bounded_retry(tmp_path, monkeypatch, fail_last):
+    import json
+    import sys
+    from types import SimpleNamespace
+    module = adapter()
+    contexts = []
+    class Locator:
+        @property
+        def first(self): return self
+        def click(self): pass
+        def fill(self, value): pass
+        def wait_for(self, **kwargs): pass
+    class Page:
+        def goto(self, *args, **kwargs): pass
+        def get_by_role(self, *args, **kwargs): return Locator()
+        def get_by_text(self, *args, **kwargs): return Locator()
+        def get_by_placeholder(self, *args): return Locator()
+        def locator(self, *args): return Locator()
+        def set_default_timeout(self, *args): pass
+        def screenshot(self, path, **kwargs): path.write_bytes(b'\x89PNG\r\n\x1a\n')
+    class Context:
+        def route(self, *args): pass
+        def route_web_socket(self, *args): pass
+        def new_page(self): return Page()
+        def close(self): pass
+    class Browser:
+        def new_context(self, **kwargs):
+            contexts.append(kwargs); return Context()
+        def close(self): pass
+    class Playwright:
+        def __enter__(self): return SimpleNamespace(chromium=SimpleNamespace(launch=lambda **kw:Browser()))
+        def __exit__(self, *args): pass
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+    monkeypatch.setitem(sys.modules, 'playwright.sync_api', SimpleNamespace(sync_playwright=lambda:Playwright(), TimeoutError=BrowserTimeout))
+    original = module.perform_step
+    def perform(page, step):
+        if fail_last and step == {'action':'verify','value':'2 total'}: return False
+        return original(page, step)
+    monkeypatch.setattr(module, 'perform_step', perform)
+    plan = module.demo_plan()
+    if fail_last:
+        plan['journeys'][2]['steps'][-1]['value'] = '2 total'
+        plan['journeys'][2]['safe_retry'] = True
+    module._worker(tmp_path, plan['journeys'])
+    report=json.loads((tmp_path/'result.json').read_text())
+    assert report['text'].split(' · ')[0] == ('REPRODUCIBLE FAILURE' if fail_last else 'PASS')
+    assert len(contexts) == (4 if fail_last else 3)
+    assert all(context == {'service_workers':'block'} for context in contexts)
+    assert [check['attempt'] for check in report['checks']] == ([1,1,1,2] if fail_last else [1,1,1])

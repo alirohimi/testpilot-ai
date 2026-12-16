@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: testpilot-synthetic-demo
+    runtime: docker
+    dockerfilePath: ./Dockerfile.demo
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEMO_GATE_PASSWORD
+        generateValue: true
+      - key: DEMO_LOGIN_PASSWORD
+        generateValue: true
+      - key: RELEASE_QA_HOME
+        value: /tmp/testpilot-qa
+      - key: DATABASE_URL
+        value: sqlite:////tmp/testpilot-demo.db
+      - key: ALLOWED_ORIGINS
+        value: https://demo.invalid

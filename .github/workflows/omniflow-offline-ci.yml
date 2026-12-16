@@ -1,0 +1,63 @@
+name: Offline OmniFlow synthetic rehearsal
+on:
+  push:
+    branches: [codex/omniflow-offline-ci]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    if: github.ref == 'refs/heads/codex/omniflow-offline-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned public synthetic app
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/omniflow"
+          git -C "$RUNNER_TEMP/omniflow" fetch --depth=1 https://github.com/alirohimi/omniflow-web.git f39bd174c80c27d46e6905a50ed442d11470cec7
+          git -C "$RUNNER_TEMP/omniflow" checkout --detach FETCH_HEAD
+          npm ci --prefix "$RUNNER_TEMP/omniflow" --ignore-scripts --no-audit --no-fund
+          python scripts/prepare_omniflow_dist.py "$RUNNER_TEMP/omniflow"
+      - name: Build rehearsal image
+        run: docker compose -f compose.omniflow-rehearsal.yml build
+      - name: Verify loopback boundary and controlled host canary
+        run: python scripts/verify_omniflow_ci_boundary.py
+      - name: Execute and review synthetic runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'APPROVE\nAPPROVE\n' | docker run -i --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,size=512m --pids-limit 128 testpilot-omniflow-rehearsal:local | tee "$RUNNER_TEMP/rehearsal.log"
+      - name: Validate sanitized client report
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          text = (root / 'rehearsal.log').read_text()
+          rows = re.findall(r'Published local client report: (\{[^\n]+\})', text)
+          if len(rows) != 2: raise SystemExit('Expected two published synthetic reports')
+          reports = [json.loads(row) for row in rows]
+          for index, report in enumerate(reports):
+              if set(report) != {'build_id', 'journeys'} or len(report['journeys']) != 3: raise SystemExit('Invalid report schema')
+              if [j['name'] for j in report['journeys']] != ['Start session','Add expense','Check activity']: raise SystemExit('Unexpected journeys')
+              if any(set(j) != {'name','outcome','reason','attempts','elapsed_ms'} for j in report['journeys']): raise SystemExit('Unexpected report fields')
+              expected = ['PASS','PASS','REPRODUCIBLE_FAILURE' if index else 'PASS']
+              if [j['outcome'] for j in report['journeys']] != expected: raise SystemExit('Unexpected outcome')
+              if [j['attempts'] for j in report['journeys']] != ([1,1,2] if index else [1,1,1]): raise SystemExit('Unexpected attempt count')
+          (root / 'synthetic-client-reports.json').write_text(json.dumps(reports, indent=2)+'\n')
+          print('Validated two reviewed synthetic client reports')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-client-reports
+          path: ${{ runner.temp }}/synthetic-client-reports.json
+          if-no-files-found: error
+          retention-days: 1

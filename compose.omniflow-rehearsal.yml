@@ -1,0 +1,17 @@
+services:
+  rehearsal:
+    build:
+      context: .
+      dockerfile: Dockerfile.omniflow-rehearsal
+    image: testpilot-omniflow-rehearsal:local
+    network_mode: none
+    read_only: true
+    stdin_open: true
+    tty: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m

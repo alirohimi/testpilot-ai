@@ -1,0 +1,133 @@
+"""Fixed, synthetic OmniFlow adapter; execution remains unconditionally gated."""
+import copy
+import json
+import multiprocessing
+import shutil
+import time
+
+ORIGIN = 'http://127.0.0.1:4173'
+
+
+def demo_plan():
+    start = [{'action': 'open', 'value': '/omniflow'}, {'action': 'click', 'target': 'Start session'}]
+    expense = start + [{'action': 'click', 'target': 'Add expense'},
+        {'action': 'fill', 'target': 'Amount', 'value': '12.50'},
+        {'action': 'fill', 'target': 'Merchant', 'value': 'Synthetic Cafe'},
+        {'action': 'click', 'target': 'Save expense'}]
+    return {'journeys': [
+        {'name': 'Start session', 'safe_retry': False, 'steps': start + [{'action': 'verify', 'value': 'Temporary session'}]},
+        {'name': 'Add expense', 'safe_retry': False, 'steps': expense + [{'action': 'verify', 'value': 'Expense saved'}]},
+        {'name': 'Check activity', 'safe_retry': False, 'steps': expense + [{'action': 'click', 'target': 'Activity'}, {'action': 'verify', 'value': '1 total'}]},
+    ]}
+
+
+def validate_plan(plan):
+    expected = demo_plan()
+    value = copy.deepcopy(plan)
+    try:
+        last = value['journeys'][2]['steps'][-1]
+        if last == {'action': 'verify', 'value': '2 total'}:
+            last['value'] = '1 total'
+        for journey in value['journeys']:
+            if type(journey['safe_retry']) is not bool:
+                raise ValueError('Invalid retry')
+            journey['safe_retry'] = False
+    except (KeyError, TypeError, IndexError):
+        raise ValueError('Invalid OmniFlow plan') from None
+    if value != expected:
+        raise ValueError('Invalid OmniFlow plan')
+    return copy.deepcopy(plan)
+
+
+def perform_step(page, step):
+    action = step['action']
+    if action == 'open' and step == {'action': 'open', 'value': '/omniflow'}:
+        page.goto(ORIGIN + '/', wait_until='domcontentloaded')
+    elif action == 'click' and step.get('target') in {'Start session', 'Add expense', 'Save expense', 'Activity'}:
+        page.get_by_role('button', name=step['target'], exact=True).click()
+    elif step == {'action': 'fill', 'target': 'Amount', 'value': '12.50'}:
+        page.locator('input[type=number]').fill('12.50')
+    elif step == {'action': 'fill', 'target': 'Merchant', 'value': 'Synthetic Cafe'}:
+        page.get_by_placeholder('e.g. Grab').fill('Synthetic Cafe')
+    elif action == 'verify' and step.get('value') in {'Temporary session', 'Expense saved', '1 total', '2 total'}:
+        from playwright.sync_api import TimeoutError as BrowserTimeout
+        locator = page.get_by_text(step['value'], exact=step['value'] in {'1 total', '2 total'}).first
+        try:
+            locator.wait_for(state='visible', timeout=2500)
+            return True
+        except BrowserTimeout:
+            return False
+    else:
+        raise ValueError('Unsupported OmniFlow action')
+    return True
+
+
+def compile_scripts(plan):
+    validate_plan(plan)
+    scripts = []
+    for index, journey in enumerate(plan['journeys'], 1):
+        lines = ['from release_qa.omniflow_demo import perform_step', '', 'def test_journey(page):']
+        for step in journey['steps']:
+            lines.append('    ' + ('assert ' if step['action'] == 'verify' else '') + 'perform_step(page, ' + repr(step) + ')')
+        scripts.append({'name': f'journey_{index}.py', 'content': '\n'.join(lines) + '\n'})
+    return scripts
+
+
+def boundary_verified():
+    # This gate applies only to the bundled dummy app. No request or environment
+    # variable can authorize it, and it never enables real staging.
+    from .omniflow_isolation import independent_boundary_check
+    return independent_boundary_check()
+
+
+def _worker(stage, journeys):
+    from playwright.sync_api import sync_playwright
+    checks = []
+    failed = []
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=shutil.which('chromium'), args=['--disable-background-networking', '--disable-component-update', '--disable-sync'])
+            def attempt(journey, retry=False):
+                started = time.monotonic()
+                context = browser.new_context(service_workers='block')
+                context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(ORIGIN + '/') and route.request.method == 'GET' and route.request.redirected_from is None else route.abort())
+                if not hasattr(context, 'route_web_socket'):
+                    raise RuntimeError('WebSocket interception unavailable')
+                context.route_web_socket('**/*', lambda ws: ws.close())
+                page = context.new_page()
+                page.set_default_timeout(8000)
+                passed = False
+                for step in journey['steps']:
+                    passed = perform_step(page, step)
+                proof = f'{len(checks)}-flow.png'
+                page.screenshot(path=stage / proof, mask=[page.locator('input,textarea')])
+                checks.append({'journey': journey['name'], 'passed': passed, 'proof': proof,
+                    'attempt': 2 if retry else 1, 'elapsed_ms': min(30000, int((time.monotonic()-started)*1000))})
+                context.close()
+                return passed
+            for journey in journeys:
+                if not attempt(journey): failed.append(journey)
+            status = 'PASS' if not failed else 'NEEDS REVIEW'
+            if len(failed) == 1 and failed[0]['safe_retry']:
+                status = 'INTERMITTENT' if attempt(failed[0], True) else 'REPRODUCIBLE FAILURE'
+            browser.close()
+    except Exception:
+        status = 'BLOCKED'
+    (stage / 'result.json').write_text(json.dumps({'text': status + ' · synthetic demo', 'checks': checks}))
+
+
+def run_suite(stage, journeys):
+    validate_plan({'journeys': journeys})
+    if not boundary_verified():
+        raise RuntimeError('OmniFlow isolation boundary not verified')
+    process = multiprocessing.get_context('spawn').Process(target=_worker, args=(stage, journeys))
+    process.start()
+    process.join(60)
+    if process.is_alive():
+        process.kill()
+        process.join()
+    result = stage / 'result.json'
+    payload = json.loads(result.read_text()) if result.exists() and process.exitcode == 0 else {'text': 'BLOCKED · worker unavailable', 'checks': []}
+    temp = stage / 'report.tmp'
+    temp.write_text(json.dumps(payload))
+    temp.replace(stage / 'slack.json')

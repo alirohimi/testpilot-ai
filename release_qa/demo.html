@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TestPilot staging</title>
+<style>body{max-width:36rem;margin:6rem auto;font:22px system-ui;color:#173447}button,input,select{font:inherit;padding:.5rem}output{display:block;margin-top:2rem;color:#075952}</style>
+<h1>Studio · Demo booking</h1>
+<form id="login"><label>Demo account <input required></label> <button>Sign in</button></form>
+<form id="booking" hidden><label>Time <select><option>09:00</option><option>14:00</option></select></label> <button>Reserve</button></form>
+<button id="confirm" hidden>Confirm reservation</button>
+<output>Ready</output>
+<script>
+const loginForm=document.querySelector('#login'), bookingForm=document.querySelector('#booking'),
+      finish=document.querySelector('#confirm'), result=document.querySelector('output');
+loginForm.onsubmit=e=>{
+  e.preventDefault();
+  if(loginForm.elements[0].value!=='demo') return;
+  loginForm.hidden=true; bookingForm.hidden=false; result.value='Welcome demo';
+};
+bookingForm.onsubmit=e=>{
+  e.preventDefault();
+  bookingForm.hidden=true; finish.hidden=false;
+  result.value=window.fault ?? ('Reserved '+bookingForm.elements[0].value);
+};
+finish.onclick=()=>{finish.hidden=true; result.value='Confirmed DEMO-42'};
+</script>

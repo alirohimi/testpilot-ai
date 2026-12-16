@@ -1,0 +1,1338 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Projects | TestPilot</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      :root {
+        color-scheme: dark;
+        --canvas: #101116;
+        --surface: #191a22;
+        --ink: #f5f4fb;
+        --violet: #b39aff;
+        --line: #373945;
+        --tint: #2a2145;
+        --muted: #b8b9c9;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font:
+          16px/1.45 system-ui,
+          sans-serif;
+        background: var(--canvas);
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+      }
+      header > div,
+      main {
+        width: min(1080px, 92%);
+        margin: auto;
+      }
+      header > div,
+      .row,
+      nav,
+      .tools,
+      .brand,
+      .choice,
+      .crumb {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      header > div {
+        height: 76px;
+        gap: 42px;
+      }
+      .brand {
+        font-weight: 810;
+        font-size: 24px;
+        letter-spacing: -1px;
+        gap: 8px;
+      }
+      .brand svg {
+        width: 36px;
+      }
+      main {
+        padding: 42px 0 100px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0 0 16px;
+      }
+      h1 {
+        font-size: clamp(32px, 4vw, 48px);
+        letter-spacing: -0.05em;
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+      }
+      h2 {
+        letter-spacing: -0.035em;
+      }
+      p,
+      small {
+        color: var(--muted);
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        border-radius: 10px;
+        background: var(--surface);
+        min-height: 46px;
+        border: 1px solid var(--line);
+        padding: 10px 16px;
+      }
+      button,
+      summary {
+        font-weight: 620;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--tint);
+        color: var(--violet);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid #9e79ff;
+        outline-offset: 2px;
+      }
+      .primary,
+      #create button,
+      #claim-owner,
+      #accept-invite,
+      .result-card button,
+      #journey button {
+        background: #7243e4;
+        color: white;
+        border: 0;
+        padding-inline: 22px;
+      }
+      .primary:hover {
+        background: #6232cd;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        font-size: 14px;
+        margin: 16px 0 7px;
+      }
+      input,
+      select {
+        width: 100%;
+        display: block;
+        min-width: 0;
+      }
+      section:not(#editor),
+      #settings,
+      .result-card {
+        margin: 28px 0;
+        max-width: 740px;
+      }
+      section button,
+      #settings button {
+        margin-top: 12px;
+      }
+      #projects {
+        display: grid;
+        gap: 8px;
+      }
+      #projects button {
+        text-align: left;
+        margin: 0;
+        padding: 18px;
+      }
+      #home,
+      nav button,
+      .crumb button,
+      .plain {
+        border: 0;
+        background: transparent;
+        padding: 0;
+      }
+      .crumb {
+        color: var(--muted);
+        font-size: 15px;
+        margin-bottom: 12px;
+      }
+      .crumb span,
+      .badge {
+        font-size: 14px;
+        font-weight: 650;
+        background: var(--tint);
+        color: var(--violet);
+        padding: 4px 10px;
+        border-radius: 7px;
+      }
+      .row {
+        justify-content: space-between;
+      }
+      .row h1 {
+        margin: 0;
+      }
+      #run {
+        white-space: nowrap;
+        margin: 0;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        justify-content: center;
+      }
+      nav {
+        gap: 30px;
+        border-bottom: 1px solid var(--line);
+        margin: 24px 0 32px;
+      }
+      nav button {
+        margin: 0 !important;
+        padding: 10px 0 14px;
+        border-radius: 0;
+        border-bottom: 3px solid transparent;
+        color: var(--muted);
+      }
+      nav button[aria-pressed="true"] {
+        border-color: var(--violet);
+        color: var(--ink);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 32px;
+      }
+      .layout > * {
+        min-width: 0;
+      }
+      #step-list {
+        display: grid;
+        gap: 20px;
+      }
+      .step {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+        margin: 0 !important;
+        text-align: left;
+        min-height: 87px;
+        position: relative;
+        border-radius: 13px;
+        padding: 14px 18px;
+        cursor: grab;
+      }
+      .step:not(:last-child):after {
+        content: "";
+        position: absolute;
+        left: 71px;
+        top: 100%;
+        height: 21px;
+        border-left: 2px dotted #73678e;
+      }
+      .step[aria-pressed="true"] {
+        background: var(--tint);
+        border-color: var(--violet);
+        box-shadow: 0 0 0 1px var(--violet);
+      }
+      .icon {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        flex: none;
+        background: #352957;
+        color: #c9b5ff;
+        border-radius: 12px;
+      }
+      svg {
+        width: 22px;
+        display: block;
+      }
+      .grip {
+        color: #a09cb3;
+        font-size: 21px;
+      }
+      .copy {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        font-size: 18px;
+        letter-spacing: -0.025em;
+      }
+      .copy small {
+        display: block;
+        font-weight: 400;
+        font-size: 15px;
+        letter-spacing: 0;
+      }
+      #add-step {
+        width: 100%;
+        color: var(--violet);
+        margin-top: 20px;
+        border-color: #63528e;
+      }
+      input, select {
+        background: var(--canvas);
+        border-color: #555667;
+      }
+      dialog, #panel {
+        background: var(--surface);
+      }
+      #panel {
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        box-shadow: 0 4px 12px #00000026;
+      }
+      #panel h2 {
+        margin: 0;
+        flex: 1;
+      }
+      .tools {
+        gap: 6px;
+        margin: 16px 0;
+        flex-wrap: wrap;
+      }
+      .tools button {
+        font-size: 14px;
+        padding: 7px 11px;
+        margin: 0;
+      }
+      .tools button:last-child {
+        margin-left: auto;
+        color: #ff97aa;
+      }
+      #done {
+        margin-top: auto;
+        width: 100%;
+      }
+      dialog {
+        width: 100%;
+        margin: auto 0 0;
+        border: none;
+        padding: 0;
+        border-radius: 20px 20px 0 0;
+        max-width: none;
+        color: inherit;
+      }
+      dialog::backdrop {
+        background: #05060caa;
+      }
+      #notice:not(:empty) {
+        position: sticky;
+        top: 6px;
+        z-index: 2;
+        background: var(--tint);
+        padding: 12px;
+        border-radius: 10px;
+        color: #d4c5ff;
+      }
+      #notice:empty {
+        display: none;
+      }
+      #settings details,
+      .result-card {
+        border-top: 1px solid var(--line);
+        padding: 20px 0;
+        margin-top: 24px;
+      }
+      #settings h2 {
+        margin-top: 28px;
+      }
+      img {
+        display: block;
+        max-width: 100%;
+        border-radius: 10px;
+        margin-bottom: 16px;
+      }
+      #save-flow {
+        margin-top: 18px;
+        width: 100%;
+      }
+      @media (max-width: 740px) {
+        header > div {
+          height: 62px;
+          justify-content: space-between;
+        }
+        .brand {
+          font-size: 21px;
+        }
+        main {
+          padding-top: 18px;
+          width: 90%;
+        }
+        .layout {
+          display: block;
+        }
+        #dock {
+          display: none;
+        }
+        nav {
+          margin: 14px 0 20px;
+          gap: 21px;
+          font-size: 15px;
+        }
+        .step {
+          gap: 10px;
+          min-height: 74px;
+          padding: 10px;
+        }
+        .step:not(:last-child):after {
+          left: 55px;
+          height: 15px;
+        }
+        #step-list {
+          gap: 14px;
+        }
+        .copy {
+          font-size: 16px;
+        }
+        .copy small {
+          font-size: 14px;
+        }
+        .icon {
+          width: 39px;
+          height: 39px;
+        }
+        .crumb {
+          margin-bottom: 6px;
+        }
+        #run {
+          position: fixed;
+          bottom: 16px;
+          left: 5%;
+          width: 90%;
+          z-index: 1;
+          height: 52px;
+          box-shadow: 0 0 0 14px var(--canvas);
+        }
+        #panel {
+          padding: 18px;
+        }
+        #panel button {
+          min-height: 44px;
+        }
+        #add-step {
+          margin-top: 14px;
+        }
+      }
+      label input,
+      label select {
+        font-size: 16px;
+        font-weight: 450;
+        margin-top: 6px;
+      }
+      #settings select + p {
+        margin-top: 10px;
+      }
+      #projects button {
+        overflow-wrap: anywhere;
+      }
+      #panel .plain {
+        margin: 0;
+        min-width: 36px;
+      }
+      #run {
+        margin-bottom: env(safe-area-inset-bottom, 0);
+      }
+      #settings,
+      #landing {
+        padding-bottom: 30px;
+      }
+      #settings summary {
+        cursor: pointer;
+      }
+    .suite-controls{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;margin-bottom:26px}.suite-controls label{margin:0}.suite-controls label[for=journey-select]{grid-column:1}.suite-controls select{grid-column:1}.suite-controls label[for=journey-name]{grid-column:2;grid-row:1}.suite-controls input#journey-name{grid-column:2;grid-row:2}.suite-controls .retry-label{grid-column:1 / -1;display:flex;align-items:center;gap:10px;margin-top:8px;font-weight:450;color:var(--muted)}.suite-controls input[type=checkbox]{width:20px;min-height:20px;margin:0;accent-color:#7243e4}@media(max-width:740px){.suite-controls{display:block}.suite-controls label{margin:12px 0 6px}.suite-controls .retry-label{margin:16px 0}}
+</style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <div class="brand">
+          <svg viewBox="0 0 36 32" aria-hidden="true">
+            <path fill="#8047ff" d="M0 2l18 9 18-9-6 18-12 10L6 20Z" />
+            <path fill="#5212d6" d="M18 11L36 2l-6 18-12 10Z" />
+            <path fill="#ab83ff" d="M0 2l18 9v6Z" /></svg
+          >TestPilot
+        </div>
+        <button id="home">Projects</button>
+      </div>
+    </header>
+    <main>
+      <p id="notice" role="status"></p>
+      <div id="landing">
+        <h1>Projects</h1>
+        <div id="projects"></div>
+        <section id="owner-invites" hidden>
+          <h2>Operator access</h2>
+          <button id="make-operator-invite">
+            Create private operator invitation</button
+          ><label for="operator-invite-link"
+            >Invitation link, valid once for 24 hours</label
+          ><input id="operator-invite-link" readonly />
+        </section>
+        <section id="owner-setup" hidden>
+          <h2>Local owner setup</h2>
+          <p>Claim this local installation once after signing in.</p>
+          <button id="claim-owner">Set up owner</button>
+        </section>
+        <section id="create-section" hidden>
+          <h2>Create project</h2>
+          <form id="create">
+            <label for="name">Project name</label
+            ><input id="name" required maxlength="80" />
+            <label for="project-mode">Project type</label><select id="project-mode"><option value="demo">Synthetic demo with screenshots</option><option value="restricted_fixture">Restricted synthetic rehearsal</option><option value="omniflow_fixture">OmniFlow offline demo (execution blocked)</option></select><p>Restricted rehearsals share only reviewed summary fields. OmniFlow execution requires verified isolation.</p><button>
+              Create project
+            </button>
+          </form>
+        </section>
+        <section id="invitation" hidden>
+          <p>You have a private project invitation.</p>
+          <button id="accept-invite">Accept invitation</button>
+        </section>
+      </div>
+      <section id="editor" hidden>
+        <div class="crumb">
+          <button id="back">‹ Projects</button> / <span id="mode-badge">Demo</span>
+        </div>
+        <div class="row">
+          <h1 id="title"></h1>
+          <button id="run" class="primary">
+            <svg viewBox="0 0 24 24">
+              <path fill="currentColor" d="M6 3v18l15-9Z" /></svg
+            >Run test
+          </button>
+        </div>
+        <div id="operator" hidden>
+          <nav>
+            <button data-tab="steps">Steps</button
+            ><button data-tab="history">Run history</button
+            ><button data-tab="settings">Settings</button>
+          </nav>
+          <div id="steps">
+            <div id="agent-plan-controls" hidden><p id="agent-plan-status"></p><div id="agent-plan-summary"></div><button id="approve-agent-plan" type="button">Approve saved test plan</button><details id="agent-scripts" hidden><summary>Review generated scripts</summary><div id="agent-script-list"></div></details><p>Scripts are generated for review. The controlled fixture runner executes the approved steps.</p></div>
+            <div class="suite-controls"><label for="journey-select">Journey</label><select id="journey-select"><option value="0">Journey 1</option><option value="1">Journey 2</option><option value="2">Journey 3</option></select><label for="journey-name">Journey name</label><input id="journey-name" maxlength="60"><label class="retry-label"><input id="safe-retry" type="checkbox"> Allow one retry if this journey fails and is safe to repeat</label></div>
+            <div class="layout">
+              <div>
+                <div id="step-list"></div>
+                <button id="add-step">＋ Add step</button
+                ><button id="save-flow" class="primary" hidden>
+                  Validate and save suite
+                </button>
+              </div>
+              <div id="dock">
+                <div id="panel">
+                  <div class="choice">
+                    <span class="icon" id="symbol"></span>
+                    <h2 id="actionTitle"></h2>
+                    <button class="plain" id="close" aria-label="Close details">
+                      ✕
+                    </button>
+                  </div>
+                  <div id="flow-steps"></div>
+                  <div class="tools" id="tools"></div>
+                  <button id="done" class="primary">Done</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="settings">
+            <h2>Environment</h2>
+            <label for="environment">Choose environment</label
+            ><select id="environment">
+              <option value="demo">Synthetic demo</option>
+              <option disabled>Connected staging · not configured</option>
+            </select>
+            <p id="environment-description">Use synthetic data. Until you save a journey, Run test uses the default booking checks.</p>
+            <div id="planner" hidden><h2>Fixture test planner</h2><p>Choose a supported synthetic brief. Only the selected fixed fixture description can be sent to a separately authorized model. Review all proposed assertions.</p><label for="agent-provider">Planner</label><select id="agent-provider"><option value="fixture">Local fixture planner</option><option value="openai">OpenAI — requires separate authorization and configuration</option></select><label for="agent-brief">Synthetic brief</label><select id="agent-brief"><option value="booking submission checks">Booking submission checks</option><option value="booking form checks">Booking form checks</option></select><button id="propose-plan" type="button">Propose test plan</button></div>
+            <button id="build" class="primary">Build journey</button>
+            <details id="legacy">
+              <summary>Legacy demo checks</summary>
+
+              <p>
+                Choose the order of all three supported checks. Each check
+                replays its prerequisites.
+              </p>
+              <form id="journey">
+                <label for="s1">Step 1</label
+                ><select id="s1">
+                  <option value="login">Sign in and check welcome</option>
+                  <option value="booking">Book a time</option>
+                  <option value="confirmation">
+                    Confirm reservation
+                  </option></select
+                ><label for="s2">Step 2</label
+                ><select id="s2">
+                  <option value="booking">Book a time</option>
+                  <option value="login">Sign in and check welcome</option>
+                  <option value="confirmation">
+                    Confirm reservation
+                  </option></select
+                ><label for="s3">Step 3</label
+                ><select id="s3">
+                  <option value="confirmation">Confirm reservation</option>
+                  <option value="login">Sign in and check welcome</option>
+                  <option value="booking">Book a time</option></select
+                ><label for="time">Booking time</label
+                ><select id="time">
+                  <option>09:00</option>
+                  <option>14:00</option></select
+                ><button>Validate and save journey</button>
+              </form>
+            </details>
+            <h2>Client access</h2>
+            <p>Members can see reports you approve for this project.</p>
+            <button id="make-invite" type="button">
+              Create private client invitation</button
+            ><label for="invite-link"
+              >Invitation link, valid once for 24 hours</label
+            ><input id="invite-link" readonly />
+            <form id="member">
+              <label for="client">Client account ID</label
+              ><input id="client" type="number" min="1" required /><button>
+                Add client to project</button
+              ><button type="button" id="remove">Remove client</button>
+            </form>
+          </div>
+        </div>
+        <div id="history">
+          <h2>Run history</h2>
+          <div id="results"></div>
+        </div>
+      </section>
+    </main>
+    <dialog id="sheet" aria-label="Edit step"></dialog>
+
+    <script>
+      const token = localStorage.getItem("tp_token"),
+        notice = document.getElementById("notice");
+      let current = null,
+        role = null,
+        projectMode = "demo",
+        savedSuite = false,
+        timer = null;
+      const el = (id) => document.getElementById(id);
+      async function api(path, opts = {}) {
+        const r = await fetch("/release-qa/projects" + path, {
+          ...opts,
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+            ...opts.headers,
+          },
+        });
+        if (!r.ok)
+          throw Error(
+            r.status === 422
+              ? "Invalid journey or value."
+              : r.status === 403
+                ? "Operator access required."
+                : r.status === 409
+                  ? "This report is stale, blocked, or needs a current review. Run the suite again if needed."
+                  : "Request failed (" + r.status + ")",
+          );
+        return r.json();
+      }
+      function node(t, v) {
+        let e = document.createElement(t);
+        e.textContent = v;
+        return e;
+      }
+      function error(e) {
+        notice.textContent = e.message;
+      }
+      async function list() {
+        let items = await api("");
+        el("projects").replaceChildren();
+        for (let p of items) {
+          let b = node("button", p.name + " · " + p.role);
+          b.onclick = () => openProject(p).catch(error);
+          el("projects").append(b);
+        }
+      }
+      el("create").onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          let p = await api("", {
+            method: "POST",
+            body: JSON.stringify({ name: el("name").value, mode: el("project-mode").value }),
+          });
+          await list();
+          await openProject({ ...p, role: "operator" });
+        } catch (e) {
+          error(e);
+        }
+      };
+      el("journey").onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await api("/" + current + "/journey", {
+            method: "PUT",
+            body: JSON.stringify({
+              steps: [el("s1").value, el("s2").value, el("s3").value],
+              booking_time: el("time").value,
+            }),
+          });
+          notice.textContent = "Journey validated and saved.";
+        } catch (e) {
+          error(e);
+        }
+      };
+      el("member").onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await api("/" + current + "/clients/" + Number(el("client").value), {
+            method: "PUT",
+          });
+          notice.textContent = "Client added.";
+        } catch (e) {
+          error(e);
+        }
+      };
+      el("remove").onclick = async () => {
+        try {
+          await api("/" + current + "/clients/" + Number(el("client").value), {
+            method: "DELETE",
+          });
+          notice.textContent = "Client removed.";
+        } catch (e) {
+          error(e);
+        }
+      };
+      let inviteToken = null;
+      function receiveInvitation() {
+        let pending = new URLSearchParams(location.hash.slice(1)).get("invite");
+        if (pending && token) {
+          if (current) el("home").click();
+          inviteToken = pending;
+          history.replaceState(null, "", location.pathname);
+          el("invitation").hidden = false;
+        }
+      }
+      window.addEventListener("hashchange", receiveInvitation);
+      receiveInvitation();
+      el("make-invite").onclick = async () => {
+        try {
+          let x = await api("/" + current + "/invitations", { method: "POST" });
+          el("invite-link").value =
+            location.origin +
+            location.pathname +
+            "#invite=" +
+            encodeURIComponent(x.token);
+          notice.textContent = "Private invitation created. Share it securely.";
+        } catch (e) {
+          error(e);
+        }
+      };
+      el("accept-invite").onclick = async () => {
+        try {
+          await api("/accept-invitation", {
+            method: "POST",
+            body: JSON.stringify({ token: inviteToken }),
+          });
+          inviteToken = null;
+          el("invitation").hidden = true;
+          notice.textContent = "Invitation accepted.";
+          let a = await api("/access");
+          el("create-section").hidden = !a.operator;
+          el("owner-setup").hidden = !a.setup_available;
+          await list();
+        } catch (e) {
+          error(e);
+        }
+      };
+      el("make-operator-invite").onclick = async () => {
+        try {
+          let x = await api("/operator-invitation", { method: "POST" });
+          el("operator-invite-link").value =
+            location.origin +
+            location.pathname +
+            "#invite=" +
+            encodeURIComponent(x.token);
+        } catch (e) {
+          error(e);
+        }
+      };
+      el("claim-owner").onclick = async () => {
+        try {
+          await api("/bootstrap", { method: "POST" });
+          el("owner-setup").hidden = true;
+          el("owner-invites").hidden = false;
+          el("create-section").hidden = false;
+          notice.textContent = "Local owner setup complete.";
+          await list();
+        } catch (e) {
+          error(e);
+        }
+      };
+      if (token)
+        api("/access")
+          .then((a) => {
+            el("create-section").hidden = !a.operator;
+            el("owner-invites").hidden = !a.owner;
+            el("owner-setup").hidden = !a.setup_available;
+            return list();
+          })
+          .catch(error);
+      else notice.textContent = "Please sign in first.";
+      const actions = {
+        open: "Open page",
+        fill: "Fill field",
+        click: "Click",
+        verify: "Verify text",
+      };
+      const paths = {
+        open: "M3 5h18v15H3z M3 10h18 M6 7.5h1 M9 7.5h1",
+        fill: "M5 7V4h14v3 M12 4v16 M8 20h8",
+        click: "M4 3l16 10-7 1-3 7z M14 15l5 6",
+        verify: "M4 12l5 5L20 6",
+      };
+      const phone = matchMedia("(max-width:740px)");
+      let agentPlan = {enabled:false}, journeys = [], journeyIndex = 0, flowSteps = [],
+        selected = 0,
+        drag = null,
+        dirty = false,
+        running = false,
+        session = 0;
+      el("build").onclick = () => tab("steps");
+      function sync() {
+        el("legacy").hidden = ["restricted_fixture", "omniflow_fixture"].includes(projectMode) || flowSteps.length > 0 || dirty;
+        el("build").hidden = flowSteps.length > 0;
+        el("build").textContent = dirty ? "Continue editing" : "Build journey";
+        el("save-flow").hidden = !dirty;
+        el("run").disabled = projectMode === "omniflow_fixture" || dirty || running || (["restricted_fixture", "omniflow_fixture"].includes(projectMode) && !savedSuite) || (agentPlan.enabled && !agentPlan.approved);
+        el("agent-plan-controls").hidden = !agentPlan.enabled;
+        el("approve-agent-plan").disabled = dirty || !savedSuite || agentPlan.approved || agentPlan.pending;
+        el("agent-plan-status").textContent = agentPlan.pending ? "Proposal is unavailable or still in progress. Propose again before approval." : agentPlan.approved ? (agentPlan.planner === "openai" ? "Model-proposed plan approved for this saved revision." : "Fixture plan approved for this saved revision.") : "Review every journey and assertion before approving the saved plan.";
+        const summary = el("agent-plan-summary"); summary.replaceChildren();
+        if (agentPlan.enabled && !dirty && savedSuite) {
+          for (const journey of journeys) {
+            const section = node("section", ""); section.append(node("h4", journey.name));
+            for (const step of journey.steps) section.append(node("p", [step.action, step.target, step.value].filter(Boolean).join(" · ")));
+            section.append(node("p", journey.safe_retry ? "One safe retry allowed" : "No retry")); summary.append(section);
+          }
+        }
+        el("agent-scripts").hidden = !agentPlan.approved;
+        el("agent-script-list").replaceChildren();
+        for (const script of agentPlan.scripts || []) { const h=node("h4", script.name), pre=node("pre", script.content); pre.style.whiteSpace="pre-wrap"; pre.style.overflowWrap="anywhere"; el("agent-script-list").append(h, pre); }
+        el("run").title = dirty
+          ? "Save your edits first"
+          : "Run the saved journey";
+        el("add-step").disabled = flowSteps.length >= 20;
+      }
+      function change() {
+        dirty = true;
+        if (agentPlan.enabled) agentPlan.approved = false;
+        notice.textContent = "";
+        sync();
+      }
+      function tab(name) {
+        for (const key of ["steps", "settings", "history"])
+          el(key).hidden = name !== key;
+        document
+          .querySelectorAll("[data-tab]")
+          .forEach((b) =>
+            b.setAttribute("aria-pressed", b.dataset.tab === name),
+          );
+        notice.textContent = "";
+        if (name === "history" && current && ["restricted_fixture", "omniflow_fixture"].includes(projectMode)) results().catch(error);
+      }
+      document
+        .querySelectorAll("[data-tab]")
+        .forEach((b) => (b.onclick = () => tab(b.dataset.tab)));
+      el("home").onclick = el("back").onclick = () => {
+        if (dirty && !confirm("Discard unsaved steps?")) return;
+        session++;
+        clearTimeout(timer);
+        dirty = false;
+        el("editor").hidden = true;
+        el("landing").hidden = false;
+        notice.textContent = "";
+        list().catch(error);
+      };
+      async function openProject(p) {
+        const id = ++session;
+        const op = p.role === "operator";
+        const [flow, j, suite, agent] = op
+          ? await Promise.all([
+              api("/" + p.id + "/flow"),
+              api("/" + p.id + "/journey"),
+              api("/" + p.id + "/suite"),
+              ["restricted_fixture", "omniflow_fixture"].includes(p.mode) ? api("/" + p.id + "/agent-plan") : Promise.resolve({enabled:false}),
+            ])
+          : [];
+        if (id !== session) return;
+        current = p.id;
+        role = p.role;
+        projectMode = p.mode || "demo";
+        agentPlan = op ? agent : {enabled:false};
+        el("planner").hidden = !["restricted_fixture", "omniflow_fixture"].includes(projectMode);
+        el("agent-brief").replaceChildren(...(projectMode === 'omniflow_fixture' ? [new Option('OmniFlow synthetic journeys', 'omniflow synthetic')] : [new Option('Booking submission checks', 'booking submission checks'), new Option('Booking form checks', 'booking form checks')]));
+        el("agent-provider").value = "fixture";
+        el("mode-badge").textContent = projectMode === "omniflow_fixture" ? "OmniFlow offline demo" : projectMode === "restricted_fixture" ? "Restricted demo" : "Demo";
+        el("environment-description").textContent = projectMode === "omniflow_fixture" ? "Synthetic OmniFlow only. Execution is blocked until isolation is independently verified. Only reviewed summary fields may be published." : projectMode === "restricted_fixture" ? "Restricted synthetic rehearsal. Save three journeys before running. Only reviewed summary fields can be published." : "Use synthetic data. Until you save a journey, Run test uses the default booking checks.";
+        dirty = running = false;
+        el("legacy").open = false;
+        el("invite-link").value = "";
+        el("client").value = "";
+        el("landing").hidden = true;
+        el("editor").hidden = false;
+        el("operator").hidden = el("run").hidden = !op;
+        el("results").replaceChildren();
+        el("title").textContent = p.name;
+        if (op) {
+          savedSuite = suite.journeys.length === 3;
+          journeys = suite.journeys.length ? suite.journeys : [0,1,2].map((_, i) => ({name: "Journey " + (i+1), safe_retry:false, steps:i===0 ? flow.steps : []}));
+          journeyIndex = 0;
+          flowSteps = journeys[0].steps;
+          el("journey-select").value = "0";
+          el("journey-name").value = journeys[0].name;
+          el("safe-retry").checked = journeys[0].safe_retry;
+          selected = Math.min(1, flowSteps.length - 1);
+          j.steps.forEach((v, i) => (el("s" + (i + 1)).value = v));
+          el("time").value = j.booking_time;
+          render();
+          sync();
+        }
+        tab(op ? (flowSteps.length ? "steps" : "settings") : "history");
+        window.scrollTo(0, 0);
+        await results();
+      }
+      el("journey-select").onchange = () => {
+        if (el("sheet").open) el("sheet").close();
+        journeyIndex = Number(el("journey-select").value);
+        flowSteps = journeys[journeyIndex].steps;
+        el("journey-name").value = journeys[journeyIndex].name;
+        el("safe-retry").checked = journeys[journeyIndex].safe_retry;
+        selected = Math.min(0, flowSteps.length - 1);
+        render();
+      };
+      el("journey-name").oninput = () => { journeys[journeyIndex].name = el("journey-name").value; change(); };
+      el("safe-retry").onchange = () => { journeys[journeyIndex].safe_retry = el("safe-retry").checked; change(); };
+      function icon(action) {
+        const span = node("span", "");
+        span.className = "icon";
+        span.innerHTML =
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="' +
+          paths[action] +
+          '"/></svg>';
+        return span;
+      }
+      function move(from, to) {
+        if (from === null || from === to || to < 0 || to >= flowSteps.length)
+          return;
+        flowSteps.splice(to, 0, ...flowSteps.splice(from, 1));
+        selected = to;
+        change();
+        render();
+        if (!el("sheet").open) el("step-list").children[to].focus();
+        notice.textContent =
+          "Moved to step " + (to + 1) + ". Save the flow to keep this order.";
+      }
+      function cards() {
+        const list = el("step-list");
+        list.replaceChildren();
+        if (!flowSteps.length)
+          list.append(
+            node(
+              "p",
+              "Start with a demo page, then add actions and verify the result.",
+            ),
+          );
+        flowSteps.forEach((step, i) => {
+          const b = node("button", "");
+          b.className = "step";
+          b.dataset.stepCard = i;
+          b.draggable = true;
+          b.setAttribute("aria-pressed", i === selected);
+          b.setAttribute(
+            "aria-label",
+            "Edit step " + (i + 1) + ", " + actions[step.action],
+          );
+          const grip = node("span", "⠿");
+          grip.className = "grip";
+          const copy = node("span", actions[step.action]);
+          copy.className = "copy";
+          copy.append(
+            node(
+              "small",
+              [step.target, step.value].filter(Boolean).join(" · ") ||
+                "Add details",
+            ),
+          );
+          b.append(grip, icon(step.action), copy, node("span", "•••"));
+          b.onclick = () => edit(i);
+          b.ondragstart = (e) => {
+            drag = i;
+            e.dataTransfer.setData("text/plain", String(i));
+          };
+          b.ondragover = (e) => e.preventDefault();
+          b.ondrop = (e) => {
+            e.preventDefault();
+            move(drag, i);
+            drag = null;
+          };
+          b.ondragend = () => (drag = null);
+          b.onkeydown = (e) => {
+            if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+              e.preventDefault();
+              move(i, i + (e.key === "ArrowUp" ? -1 : 1));
+            }
+          };
+          list.append(b);
+        });
+      }
+      function edit(i) {
+        selected = i;
+        render();
+        if (phone.matches) {
+          el("sheet").append(el("panel"));
+          el("sheet").showModal();
+        } else
+          el("flow-steps").firstElementChild?.querySelector("select")?.focus();
+      }
+      function finish() {
+        if (el("sheet").open) el("sheet").close();
+        else {
+          selected = -1;
+          render();
+        }
+      }
+      el("sheet").onclose = () => {
+        el("dock").append(el("panel"));
+        el("step-list").children[selected]?.focus();
+      };
+      el("close").onclick = el("done").onclick = finish;
+      phone.onchange = () => el("sheet").close();
+      function render() {
+        cards();
+        sync();
+        const step = flowSteps[selected],
+          num = selected + 1,
+          box = el("flow-steps"),
+          tools = el("tools");
+        box.replaceChildren();
+        tools.replaceChildren();
+        el("close").hidden = el("done").hidden = !step;
+        el("actionTitle").textContent = step
+          ? actions[step.action]
+          : "Step details";
+        el("symbol").replaceChildren(icon(step?.action || "open"));
+        if (!step) {
+          box.append(node("p", "Select a step to edit its details."));
+          return;
+        }
+        function field(label, name, key, options) {
+          const l = node("label", label),
+            input = node(options ? "select" : "input", "");
+          input.setAttribute("aria-label", name + " " + num);
+          if (options)
+            for (const [v, t] of Object.entries(options))
+              input.add(new Option(t, v));
+          input.value = step[key] || "";
+          input.oninput = () => {
+            change();
+            if (key === "action") {
+              flowSteps[selected] =
+                input.value === "open"
+                  ? { action: "open", value: "/booking" }
+                  : { action: input.value };
+              render();
+            } else {
+              step[key] = input.value;
+              cards();
+            }
+          };
+          l.append(input);
+          box.append(l);
+        }
+        field("Action", "Action", "action", actions);
+        if (step.action === "open")
+          field("Demo page", "Route", "value", projectMode === 'omniflow_fixture' ? {'/omniflow': 'OmniFlow local demo'} : {
+            "/booking": "Studio booking",
+            "/support": "Support request",
+          });
+        if (["fill", "click"].includes(step.action))
+          field(
+            step.action === "fill" ? "Field label" : "Button name",
+            "Target",
+            "target",
+          );
+        if (["fill", "verify"].includes(step.action))
+          field(
+            step.action === "fill" ? "Test value" : "Expected text",
+            "Value",
+            "value",
+          );
+        function tool(text, label, fn) {
+          const b = node("button", text);
+          b.setAttribute("aria-label", label);
+          b.onclick = fn;
+          tools.append(b);
+        }
+        if (selected > 0)
+          tool("↑ Up", "Move step " + num + " up", () =>
+            move(selected, selected - 1),
+          );
+        if (num < flowSteps.length)
+          tool("↓ Down", "Move step " + num + " down", () =>
+            move(selected, selected + 1),
+          );
+        tool("Remove", "Remove step " + num, () => {
+          flowSteps.splice(selected, 1);
+          selected = -1;
+          change();
+          el("sheet").close();
+          render();
+        });
+      }
+      el("add-step").onclick = () => {
+        flowSteps.push(
+          flowSteps.length
+            ? { action: "fill" }
+            : { action: "open", value: "/booking" },
+        );
+        change();
+        edit(flowSteps.length - 1);
+      };
+      el("save-flow").onclick = async () => {
+        const id = session,
+          body = JSON.stringify({ journeys });
+        try {
+          await api("/" + current + "/suite", { method: "PUT", body });
+          if (session === id && body === JSON.stringify({ journeys })) {
+            dirty = false;
+            savedSuite = true;
+            if (agentPlan.enabled) {
+              const state = await api("/" + current + "/agent-plan");
+              if (session !== id || body !== JSON.stringify({ journeys })) return;
+              agentPlan = state;
+            }
+            sync();
+            notice.textContent = "Suite validated and saved.";
+          }
+        } catch (e) {
+          notice.textContent = e.message.startsWith("Invalid")
+            ? "Each of the three journeys needs a name, a demo page and a Verify text step."
+            : e.message;
+        }
+      };
+      el("propose-plan").onclick = async () => {
+        const id = session;
+        if (dirty && !confirm("Replace unsaved plan changes?")) return;
+        agentPlan = {enabled:true, approved:false, pending:true, scripts:[]}; sync();
+        try {
+          const proposal = await api("/" + current + "/agent-plan/propose", {method:"POST", body:JSON.stringify({brief:el("agent-brief").value,provider:el("agent-provider").value})});
+          if (id !== session) return;
+          agentPlan = {enabled:true, approved:false, pending:false, planner:proposal.planner, scripts:[]};
+          journeys = proposal.suite.journeys; journeyIndex = 0; flowSteps = journeys[0].steps;
+          el("journey-select").value = "0"; el("journey-name").value = journeys[0].name; el("safe-retry").checked = journeys[0].safe_retry;
+          selected = 0; change(); render(); tab("steps");
+          notice.textContent = proposal.planner === "openai" ? "Model proposal validated for the synthetic fixture. Review every step and assertion." : "Fixture planner used the selected synthetic brief. Review every step and assertion.";
+        } catch(e) {
+          if (id !== session) return;
+          try { agentPlan = await api("/" + current + "/agent-plan"); sync(); } catch (_) {}
+          notice.textContent = "Planner unavailable, disabled, or response rejected. No plan was approved.";
+        }
+      };
+      el("approve-agent-plan").onclick = async () => {
+        const id = session;
+        try {
+          await api("/" + current + "/agent-plan/approve", {method:"POST", body:JSON.stringify({revision:agentPlan.revision})});
+          if (id !== session) return;
+          const state = await api("/" + current + "/agent-plan");
+          if (id !== session || dirty) return;
+          agentPlan = state; sync();
+          notice.textContent = "Saved plan approved. Three scripts are available for review.";
+        } catch(e) {
+          if (e.message.startsWith("Invalid")) notice.textContent = "The simulated planner supports the bundled booking fixture only.";
+          else error(e);
+        }
+      };
+      el("run").onclick = async () => {
+        const id = session;
+        running = true;
+        sync();
+        try {
+          await api("/" + current + "/runs", { method: "POST" });
+          if (session !== id) return;
+          tab("history");
+          await results();
+        } catch (e) {
+          if (session === id) {
+            running = false;
+            sync();
+            error(e);
+          }
+        }
+      };
+      function renderRestrictedReport(report, container, showRunId = true) {
+        if (showRunId) container.append(node("h3", "Run " + report.build_id));
+        for (const journey of report.journeys) {
+          const section = node("div", "");
+          section.className = "restricted-journey";
+          section.append(node("h4", journey.name), node("p", journey.outcome + " · " + journey.reason), node("p", "Attempts " + journey.attempts + " · " + journey.elapsed_ms + " ms"));
+          container.append(section);
+        }
+      }
+      async function restrictedResults(id) {
+        const box = el("results");
+        let rows;
+        try {
+          rows = await api("/" + current + (role === "operator" ? "/restricted-runs" : "/restricted-results"));
+        } catch (e) {
+          if (id === session && role !== "operator") {
+            box.replaceChildren(node("p", "Reports unavailable or access removed."));
+            clearTimeout(timer);
+          }
+          throw e;
+        }
+        if (id !== session) return;
+        box.replaceChildren();
+        if (role !== "operator") {
+          if (!rows.length) box.append(node("p", "No published reports yet."));
+          for (const report of rows) { const card = node("div", ""); card.className = "result-card"; renderRestrictedReport(report, card); box.append(card); }
+          clearTimeout(timer);
+          timer = setTimeout(() => results().catch(error), 2000);
+          return;
+        }
+        running = rows.some(row => row.status === "RUNNING");
+        sync();
+        if (!rows.length) box.append(node("p", "No runs yet. Save the suite and run it to review a report."));
+        for (const row of rows) {
+          const card = node("div", ""); card.className = "result-card";
+          const descriptions = {RUNNING:"Running — waiting for all journeys.", READY:"Ready for review.", REVIEWED:"Reviewed — ready to publish.", PUBLISHED:"Published to assigned clients.", STALE:"Stale — the suite changed. Run it again.", BLOCKED:"Blocked — the run is incomplete or its evidence cannot be verified."};
+          card.append(node("h3", "Run " + row.id), node("p", descriptions[row.status] || "Blocked — status unavailable."));
+          if (["READY", "REVIEWED", "PUBLISHED"].includes(row.status)) {
+            const view = node("button", "Review report");
+            view.onclick = async () => {
+              try {
+                const projection = await api("/" + current + "/restricted-review/" + row.id);
+                if (id !== session) return;
+                const detail = node("div", ""); renderRestrictedReport(projection, detail, false);
+                if (row.status !== "PUBLISHED") {
+                  const review = node("button", "Record review");
+                  review.onclick = async () => {
+                    try {
+                      const recorded = await api("/" + current + "/restricted-review/" + row.id, {method:"PUT"});
+                      if (id !== session) return;
+                      if (JSON.stringify(recorded) !== JSON.stringify(projection)) throw Error("The report changed. Open and review it again.");
+                      review.disabled = true;
+                      const publish = node("button", "Publish report");
+                      publish.onclick = async () => {
+                        try {
+                          await api("/" + current + "/runs/" + row.id + "/approve", {method:"PUT"});
+                          if (id !== session) return;
+                          await results(); notice.textContent = "Published to assigned clients.";
+                        } catch (e) { error(e); await results(); }
+                      };
+                      detail.append(publish);
+                    } catch (e) { error(e); await results(); }
+                  };
+                  detail.append(node("p", "Review these fields before recording your review and publishing."), review);
+                }
+                view.replaceWith(detail);
+              } catch (e) { error(e); await results(); }
+            };
+            card.append(view);
+          }
+          box.append(card);
+        }
+        clearTimeout(timer);
+        if (running) timer = setTimeout(() => results().catch(error), 2000);
+      }
+      async function results() {
+        const id = session;
+        if (["restricted_fixture", "omniflow_fixture"].includes(projectMode)) return restrictedResults(id);
+        let rows = await api("/" + current + "/results");
+        if (id !== session) return;
+        running = rows.some((r) => r.status === "RUNNING");
+        sync();
+        rows.reverse();
+        let box = el("results");
+        box.replaceChildren();
+        if (!rows.length) box.append(node("p", "No results available."));
+        for (let r of rows) {
+          let item = node("div", ""),
+            heading = node("h2", r.status);
+          item.className = "result-card";
+          item.append(
+            heading,
+            node(
+              "p",
+              r.approved
+                ? "Shared with assigned clients"
+                : "Not shared with clients",
+            ),
+          );
+          for (let c of r.checks || []) {
+            item.append(
+              node(
+                "p",
+                c.journey +
+                  (c.attempt ? " · attempt " + c.attempt : "") +
+                  " · expected " +
+                  c.expected +
+                  " · actual " +
+                  c.actual,
+              ),
+            );
+            let response = await fetch(
+              "/release-qa/projects/" +
+                current +
+                "/runs/" +
+                r.id +
+                "/evidence/" +
+                encodeURIComponent(c.proof),
+              { headers: { Authorization: "Bearer " + token } },
+            );
+            if (id !== session) return;
+            if (response.ok) {
+              let img = document.createElement("img");
+              img.alt = c.journey + " screenshot";
+              img.src = URL.createObjectURL(await response.blob());
+              img.onload = () => URL.revokeObjectURL(img.src);
+              item.append(img);
+            }
+          }
+          if (role === "operator" && r.checks && !r.approved) {
+            let b = node("button", "Approve for clients");
+            b.onclick = async () => {
+              try {
+                await api("/" + current + "/runs/" + r.id + "/approve", {
+                  method: "PUT",
+                });
+                notice.textContent =
+                  "Result approved. Assigned clients can now view this report and its evidence. This does not release or deploy your application.";
+                await results();
+              } catch (e) {
+                error(e);
+              }
+            };
+            item.append(b);
+          }
+          if (id !== session) return;
+          box.append(item);
+        }
+        clearTimeout(timer);
+        if (rows.some((r) => r.status === "RUNNING"))
+          timer = setTimeout(() => results().catch(error), 2000);
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,3 @@
+# Agentic synthetic proof
+
+Use a clearly labeled simulated planner for one bundled booking fixture. The operator edits and saves its three proposed journeys, then explicitly approves the saved revision. A deterministic compiler turns the same validated plan into three inspectable Playwright script artifacts and a canonical execution plan. The existing fixture interpreter executes that approved plan, not generated code. Editing the suite invalidates approval. Reuse restricted reporting and project authorization. Test invalid input, revision races, deterministic artifacts, pass and ordinary failure with one safe retry, and UI on desktop and mobile. No real model or staging connection.

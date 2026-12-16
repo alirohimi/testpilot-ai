@@ -671,7 +671,7 @@ async def _analyze_failure(request: FailureCheck, api_key_info: dict, db=None) -
             try:
                 llm = TestPilotLLM(LLMConfig(api_key=llm_key))
                 if llm.is_available():
-                    llm_result = llm.analyze_failure(request.error_message)
+                    llm_result = llm.analyze_failure(scrubbed)
             except Exception as e:
                 llm_result = {"error": str(e)}
 

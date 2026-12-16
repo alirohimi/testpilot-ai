@@ -559,7 +559,7 @@
               <option disabled>Connected staging · not configured</option>
             </select>
             <p id="environment-description">Use synthetic data. Until you save a journey, Run test uses the default booking checks.</p>
-            <div id="planner" hidden><h2>Fixture test planner</h2><p>Choose a supported synthetic brief. Only the selected fixed fixture description can be sent to a separately authorized model. Review all proposed assertions.</p><label for="agent-provider">Planner</label><select id="agent-provider"><option value="fixture">Local fixture planner</option><option value="openai">OpenAI — requires separate authorization and configuration</option></select><label for="agent-brief">Synthetic brief</label><select id="agent-brief"><option value="booking submission checks">Booking submission checks</option><option value="booking form checks">Booking form checks</option></select><button id="propose-plan" type="button">Propose test plan</button></div>
+            <div id="planner" hidden><h2>Fixture test planner</h2><p>Choose a supported synthetic brief. Only the selected fixed fixture description can be sent to a separately authorized model. Review all proposed assertions.</p><label for="agent-provider">Planner</label><select id="agent-provider"><option value="fixture">Local fixture planner</option><option value="openai">OpenAI — requires separate authorization and configuration</option><option value="groq">Groq Free — requires separate authorization and configuration</option></select><label for="agent-brief">Synthetic brief</label><select id="agent-brief"><option value="booking submission checks">Booking submission checks</option><option value="booking form checks">Booking form checks</option></select><button id="propose-plan" type="button">Propose test plan</button></div>
             <button id="build" class="primary">Build journey</button>
             <details id="legacy">
               <summary>Legacy demo checks</summary>
@@ -803,7 +803,7 @@
         verify: "M4 12l5 5L20 6",
       };
       const phone = matchMedia("(max-width:740px)");
-      let agentPlan = {enabled:false}, journeys = [], journeyIndex = 0, flowSteps = [],
+      let agentPlan = {enabled:false}, omniAvailable = false, journeys = [], journeyIndex = 0, flowSteps = [],
         selected = 0,
         drag = null,
         dirty = false,
@@ -815,10 +815,10 @@
         el("build").hidden = flowSteps.length > 0;
         el("build").textContent = dirty ? "Continue editing" : "Build journey";
         el("save-flow").hidden = !dirty;
-        el("run").disabled = projectMode === "omniflow_fixture" || dirty || running || (["restricted_fixture", "omniflow_fixture"].includes(projectMode) && !savedSuite) || (agentPlan.enabled && !agentPlan.approved);
+        el("run").disabled = (projectMode === "omniflow_fixture" && !omniAvailable) || dirty || running || (["restricted_fixture", "omniflow_fixture"].includes(projectMode) && !savedSuite) || (agentPlan.enabled && !agentPlan.approved);
         el("agent-plan-controls").hidden = !agentPlan.enabled;
         el("approve-agent-plan").disabled = dirty || !savedSuite || agentPlan.approved || agentPlan.pending;
-        el("agent-plan-status").textContent = agentPlan.pending ? "Proposal is unavailable or still in progress. Propose again before approval." : agentPlan.approved ? (agentPlan.planner === "openai" ? "Model-proposed plan approved for this saved revision." : "Fixture plan approved for this saved revision.") : "Review every journey and assertion before approving the saved plan.";
+        el("agent-plan-status").textContent = agentPlan.pending ? "Proposal is unavailable or still in progress. Propose again before approval." : agentPlan.approved ? (agentPlan.planner !== "simulated" ? "Model-proposed plan approved for this saved revision." : "Fixture plan approved for this saved revision.") : "Review every journey and assertion before approving the saved plan.";
         const summary = el("agent-plan-summary"); summary.replaceChildren();
         if (agentPlan.enabled && !dirty && savedSuite) {
           for (const journey of journeys) {
@@ -868,24 +868,26 @@
       async function openProject(p) {
         const id = ++session;
         const op = p.role === "operator";
-        const [flow, j, suite, agent] = op
+        const [flow, j, suite, agent, capability] = op
           ? await Promise.all([
               api("/" + p.id + "/flow"),
               api("/" + p.id + "/journey"),
               api("/" + p.id + "/suite"),
               ["restricted_fixture", "omniflow_fixture"].includes(p.mode) ? api("/" + p.id + "/agent-plan") : Promise.resolve({enabled:false}),
+              p.mode === "omniflow_fixture" ? api("/" + p.id + "/execution-capability") : Promise.resolve({available:false}),
             ])
           : [];
         if (id !== session) return;
         current = p.id;
         role = p.role;
         projectMode = p.mode || "demo";
+        omniAvailable = op && capability?.available === true;
         agentPlan = op ? agent : {enabled:false};
         el("planner").hidden = !["restricted_fixture", "omniflow_fixture"].includes(projectMode);
         el("agent-brief").replaceChildren(...(projectMode === 'omniflow_fixture' ? [new Option('Verify I can start a temporary session.', 'Verify I can start a temporary session.'), new Option('Add a MYR 12.50 expense for Synthetic Cafe and verify it appears in Activity.', 'Add a MYR 12.50 expense for Synthetic Cafe and verify it appears in Activity.'), new Option('OmniFlow synthetic journeys', 'omniflow synthetic')] : [new Option('Booking submission checks', 'booking submission checks'), new Option('Booking form checks', 'booking form checks')]));
         el("agent-provider").value = "fixture";
         el("mode-badge").textContent = projectMode === "omniflow_fixture" ? "OmniFlow offline demo" : projectMode === "restricted_fixture" ? "Restricted demo" : "Demo";
-        el("environment-description").textContent = projectMode === "omniflow_fixture" ? "Synthetic OmniFlow only. Execution is blocked until isolation is independently verified. Only reviewed summary fields may be published." : projectMode === "restricted_fixture" ? "Restricted synthetic rehearsal. Save three journeys before running. Only reviewed summary fields can be published." : "Use synthetic data. Until you save a journey, Run test uses the default booking checks.";
+        el("environment-description").textContent = projectMode === "omniflow_fixture" ? (omniAvailable ? "Synthetic OmniFlow only. The local isolation check passed. Only reviewed summary fields may be published." : "Synthetic OmniFlow only. Execution is blocked until isolation is independently verified. Only reviewed summary fields may be published.") : projectMode === "restricted_fixture" ? "Restricted synthetic rehearsal. Save three journeys before running. Only reviewed summary fields can be published." : "Use synthetic data. Until you save a journey, Run test uses the default booking checks.";
         dirty = running = false;
         el("legacy").open = false;
         el("invite-link").value = "";
@@ -1143,7 +1145,7 @@
           journeys = proposal.suite.journeys; journeyIndex = 0; flowSteps = journeys[0].steps;
           el("journey-select").value = "0"; el("journey-name").value = journeys[0].name; el("safe-retry").checked = journeys[0].safe_retry;
           selected = 0; change(); render(); tab("steps");
-          notice.textContent = proposal.planner === "openai" ? "Model proposal validated for the synthetic fixture. Review every step and assertion." : "Fixture planner used the selected synthetic brief. Review every step and assertion.";
+          notice.textContent = (proposal.planner === "openai" || proposal.planner === "groq") ? "Model proposal validated for the synthetic fixture. Review every step and assertion." : "Fixture planner used the selected synthetic brief. Review every step and assertion.";
         } catch(e) {
           if (id !== session) return;
           try { agentPlan = await api("/" + current + "/agent-plan"); sync(); } catch (_) {}

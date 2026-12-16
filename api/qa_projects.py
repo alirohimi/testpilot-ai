@@ -20,7 +20,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from release_qa import deploy, run
 from release_qa.flows import FIXTURES, run_flow, run_suite
 from release_qa.agentic import compile_scripts
-from release_qa.brief_planner import FixturePlanner, OpenAIPlanner, PlanningError, plan_brief
+from release_qa.brief_planner import PlanningError, plan_brief
+from release_qa.provider_config import ProviderDisabled, ProviderUnavailable, build_planner
 from release_qa.client_projection import project_report, PublicationDenied
 from release_qa import omniflow_demo
 
@@ -412,23 +413,30 @@ def get_suite(project_id: str, user=Depends(operator)):
 class PlanBrief(BaseModel):
     model_config = ConfigDict(extra="forbid")
     brief: str = Field(min_length=1, max_length=1000)
-    provider: Literal["fixture", "openai"] = "fixture"
+    provider: Literal["fixture", "openai", "groq"] = "fixture"
 
 
 def planner_for(name):
-    if name == "fixture":
-        return FixturePlanner()
-    if os.getenv("TESTPILOT_ENABLE_REAL_PLANNER") != "1":
-        raise HTTPException(403, "Real planner is disabled")
-    model = os.getenv("TESTPILOT_PLANNER_MODEL", "").strip()
-    if not model or not os.getenv("OPENAI_API_KEY"):
-        raise HTTPException(503, "Real planner is not configured")
-    from openai import OpenAI
-    return OpenAIPlanner(OpenAI(timeout=15, max_retries=0), model)
+    try:
+        return build_planner(name)
+    except ProviderDisabled:
+        raise HTTPException(403, "Real planner is disabled") from None
+    except ProviderUnavailable:
+        raise HTTPException(503, "Real planner is not configured") from None
 
 
 class PlanApproval(BaseModel):
     revision: int = Field(ge=0)
+
+
+@router.get('/{project_id}/execution-capability')
+def execution_capability(project_id: str, user=Depends(operator)):
+    with database() as db:
+        project(db, project_id, user)
+        row = db.execute('SELECT demo_kind FROM restricted_projects WHERE project=?', (project_id,)).fetchone()
+        if not row or row['demo_kind'] != 'omniflow':
+            raise HTTPException(404, 'Not found')
+    return {'available': bool(omniflow_demo.boundary_verified())}
 
 
 @router.post("/{project_id}/agent-plan/propose")
@@ -454,7 +462,7 @@ def propose_agent_plan(project_id: str, request: PlanBrief, user=Depends(operato
         if message == "Unsupported synthetic brief":
             raise HTTPException(422, "Choose a supported synthetic brief") from None
         raise HTTPException(503, "Planner unavailable or response rejected") from None
-    label = "simulated" if request.provider == "fixture" else "openai"
+    label = "simulated" if request.provider == "fixture" else request.provider
     with database() as db:
         project(db, project_id, user)
         updated = db.execute("UPDATE agentic_plans SET planner=?,generation=NULL WHERE project=? AND generation=? AND EXISTS (SELECT 1 FROM restricted_projects WHERE project=? AND revision=?)", (label, project_id, generation, project_id, revision))

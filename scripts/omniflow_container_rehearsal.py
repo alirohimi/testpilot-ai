@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from release_qa.omniflow_isolation import independent_boundary_check
 
 
-def main():
+def start_services(rehearsal):
     if not independent_boundary_check():
         print('BLOCKED: isolated container boundary not verified; demo not connected.', flush=True)
         return 1
@@ -45,8 +45,7 @@ def main():
                         time.sleep(.1)
                 else:
                     raise RuntimeError('Local demo service unavailable')
-            from release_qa.omniflow_rehearsal import run_rehearsal
-            run_rehearsal(directory + '/runs')
+            rehearsal(directory)
             return 0
         except Exception:
             print('BLOCKED: local rehearsal incomplete or review declined.', flush=True)
@@ -59,6 +58,11 @@ def main():
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+
+
+def main():
+    from release_qa.omniflow_rehearsal import run_rehearsal
+    return start_services(lambda directory: run_rehearsal(directory + '/runs'))
 
 
 if __name__ == '__main__':

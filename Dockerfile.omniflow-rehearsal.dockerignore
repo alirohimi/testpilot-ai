@@ -9,9 +9,13 @@
 !src/
 !src/testpilot_ai/
 !src/testpilot_ai/*.py
+!web/
+!web/ui/
+!web/ui/**
 !scripts/
 scripts/*
 !scripts/omniflow_container_rehearsal.py
+!scripts/omniflow_private_ui_entrypoint.py
 !build/
 !build/omniflow-synthetic-dist/
 !build/omniflow-synthetic-dist/**

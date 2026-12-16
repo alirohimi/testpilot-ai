@@ -1,0 +1,67 @@
+name: Private OmniFlow UI synthetic rehearsal
+on:
+  push:
+    branches: [codex/omniflow-ui-qa]
+permissions:
+  contents: read
+jobs:
+  ui-rehearsal:
+    if: github.ref == 'refs/heads/codex/omniflow-ui-qa'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned public synthetic app
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/omniflow"
+          git -C "$RUNNER_TEMP/omniflow" fetch --depth=1 https://github.com/alirohimi/omniflow-web.git f39bd174c80c27d46e6905a50ed442d11470cec7
+          git -C "$RUNNER_TEMP/omniflow" checkout --detach FETCH_HEAD
+          npm ci --prefix "$RUNNER_TEMP/omniflow" --ignore-scripts --no-audit --no-fund
+          python scripts/prepare_omniflow_dist.py "$RUNNER_TEMP/omniflow"
+      - name: Build rehearsal image
+        run: docker compose -f compose.omniflow-rehearsal.yml build
+      - name: Verify isolated loopback and host canary
+        run: python scripts/verify_omniflow_ci_boundary.py
+      - name: Exercise UI plans and simulated review
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'APPROVE\nAPPROVE\nAPPROVE\nAPPROVE\nAPPROVE\nAPPROVE\n' | docker run -i --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,size=512m --pids-limit 128 --entrypoint python testpilot-omniflow-rehearsal:local /app/private_ui_rehearsal.py | tee "$RUNNER_TEMP/ui-rehearsal.log"
+      - name: Validate restricted synthetic reports
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          text = (root / 'ui-rehearsal.log').read_text()
+          rows = re.findall(r'Published synthetic client report: (\{[^\n]+\})', text)
+          if len(rows) != 3: raise SystemExit('Expected three published synthetic reports')
+          reports = [json.loads(row) for row in rows]
+          names = [['Temporary session gate', 'Start session', 'Empty activity'],
+                   ['Start session', 'Add expense', 'Check activity'],
+                   ['Start session', 'Add expense', 'Check activity']]
+          for index, report in enumerate(reports):
+              if set(report) != {'build_id', 'journeys'} or not re.fullmatch(r'[0-9a-f]{32}', report['build_id']): raise SystemExit('Invalid report schema')
+              if len(report['journeys']) != 3 or [j['name'] for j in report['journeys']] != names[index]: raise SystemExit('Unexpected journeys')
+              if any(set(j) != {'name','outcome','reason','attempts','elapsed_ms'} for j in report['journeys']): raise SystemExit('Unexpected fields')
+              expected = ['PASS','PASS','REPRODUCIBLE_FAILURE' if index == 2 else 'PASS']
+              reasons = ['ASSERTIONS_PASSED','ASSERTIONS_PASSED','ASSERTION_FAILED_TWICE' if index == 2 else 'ASSERTIONS_PASSED']
+              if [j['outcome'] for j in report['journeys']] != expected or [j['reason'] for j in report['journeys']] != reasons: raise SystemExit('Unexpected verdict')
+              if [j['attempts'] for j in report['journeys']] != ([1,1,2] if index == 2 else [1,1,1]): raise SystemExit('Unexpected retry count')
+              if any(type(j['elapsed_ms']) is not int or not 0 <= j['elapsed_ms'] <= 60000 for j in report['journeys']): raise SystemExit('Invalid duration')
+          (root / 'synthetic-ui-reports.json').write_text(json.dumps(reports, indent=2)+'\n')
+          print('Validated three restricted synthetic reports')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-ui-reports
+          path: ${{ runner.temp }}/synthetic-ui-reports.json
+          if-no-files-found: error
+          retention-days: 1

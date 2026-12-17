@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   ui-rehearsal:
-    if: ${{ false }}
+    if: ${{ github.ref == 'refs/heads/codex/omniflow-ui-qa' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -41,6 +41,7 @@ jobs:
           import json, os, pathlib, re
           root = pathlib.Path(os.environ['RUNNER_TEMP'])
           text = (root / 'ui-rehearsal.log').read_text()
+          if text.count('Run triggered via authenticated local API with UI browser closed') != 3: raise SystemExit('Invalid run trigger evidence')
           rows = re.findall(r'Published synthetic client report: (\{[^\n]+\})', text)
           if len(rows) != 3: raise SystemExit('Expected three published synthetic reports')
           reports = [json.loads(row) for row in rows]
@@ -56,7 +57,7 @@ jobs:
               if [j['outcome'] for j in report['journeys']] != expected or [j['reason'] for j in report['journeys']] != reasons: raise SystemExit('Unexpected verdict')
               if [j['attempts'] for j in report['journeys']] != ([1,1,2] if index == 2 else [1,1,1]): raise SystemExit('Unexpected retry count')
               if any(type(j['elapsed_ms']) is not int or not 0 <= j['elapsed_ms'] <= 60000 for j in report['journeys']): raise SystemExit('Invalid duration')
-          (root / 'synthetic-ui-reports.json').write_text(json.dumps(reports, indent=2)+'\n')
+          (root / 'synthetic-ui-reports.json').write_text(json.dumps({'run_trigger':'authenticated_local_api_ui_closed','reports':reports}, indent=2)+'\n')
           print('Validated three restricted synthetic reports')
           PY
       - uses: actions/upload-artifact@v4

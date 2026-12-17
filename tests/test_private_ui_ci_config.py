@@ -37,12 +37,12 @@ def test_ci_report_validator_accepts_only_three_restricted_reports(tmp_path):
             rows[-1].update(outcome='REPRODUCIBLE_FAILURE',reason='ASSERTION_FAILED_TWICE',attempts=2)
         reports.append({'build_id':str(index)*32,'journeys':rows})
     log=tmp_path/'ui-rehearsal.log'
-    def write(): log.write_text('\n'.join('Published synthetic client report: '+json.dumps(row) for row in reports))
+    def write(): log.write_text('\n'.join('Run triggered via authenticated local API with UI browser closed\nPublished synthetic client report: '+json.dumps(row) for row in reports))
     write()
     env={**os.environ,'RUNNER_TEMP':str(tmp_path)}
     result=subprocess.run(['bash','-c',run],env=env,capture_output=True,text=True,timeout=10)
     assert result.returncode == 0
-    assert json.loads((tmp_path/'synthetic-ui-reports.json').read_text()) == reports
+    assert json.loads((tmp_path/'synthetic-ui-reports.json').read_text()) == {'run_trigger':'authenticated_local_api_ui_closed','reports':reports}
     reports[0]['journeys'][0]['raw_error']='dummy-private'
     write()
     assert subprocess.run(['bash','-c',run],env=env,capture_output=True,text=True,timeout=10).returncode != 0

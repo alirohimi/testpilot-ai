@@ -2,6 +2,7 @@
 import json
 import re
 import secrets
+import time
 from pathlib import Path
 
 BRIEFS = ('Verify I can start a temporary session.',
@@ -69,9 +70,18 @@ def _review(content):
         return False
 
 
+def run_with_ui_closed(close_ui, trigger, wait, reopen):
+    close_ui()
+    run = trigger()
+    wait(run)
+    reopen()
+    return run
+
+
 def run_ui_rehearsal(data_root=None):
     import httpx
-    from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
+    from playwright.sync_api import sync_playwright
+    from .omniflow_comparison import _no_browser_processes
     from .omniflow_isolation import independent_boundary_check
     if not independent_boundary_check():
         raise RuntimeError('Isolation unavailable')
@@ -125,17 +135,48 @@ def run_ui_rehearsal(data_root=None):
                 require_review(_review, page.locator('#agent-plan-summary').inner_text())
                 page.get_by_role('button',name='Approve saved test plan').click()
                 page.get_by_text('Saved plan approved.',exact=False).wait_for()
-                page.get_by_role('button',name='Run test').click()
-                try:
-                    page.get_by_role('button',name='Review report').wait_for(timeout=70000)
-                except BrowserTimeout:
-                    response = api.get(base+'/restricted-runs',headers=operator)
-                    rows = response.json() if response.status_code == 200 else []
+                def close_ui():
+                    nonlocal context, browser, page
+                    context.close(); browser.close()
+                    context = browser = page = None
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline and not _no_browser_processes(): time.sleep(.1)
+                    if not _no_browser_processes(): raise RuntimeError('UI browser did not exit')
+
+                def trigger():
+                    response = api.post(base+'/runs',headers=operator); response.raise_for_status()
+                    run_id = response.json()['id']
+                    if not re.fullmatch(r'[0-9a-f]{32}',run_id): raise RuntimeError('Invalid run')
+                    print('Run triggered via authenticated local API with UI browser closed',flush=True)
+                    return run_id
+
+                def wait_for_run(run_id):
+                    deadline = time.monotonic() + 70
+                    rows = []
+                    while time.monotonic() < deadline:
+                        response = api.get(base+'/restricted-runs',headers=operator); response.raise_for_status()
+                        rows = response.json()
+                        row = next ( (row for row in rows if row['id'] == run_id), None )
+                        if row and row['status'] == 'READY': return
+                        if row and row['status'] != 'RUNNING': break
+                        time.sleep(.1)
                     print('Synthetic UI run diagnostic:',safe_run_diagnostic(rows,data_root,project),flush=True)
-                    raise RuntimeError('Synthetic run unavailable') from None
+                    raise RuntimeError('Synthetic run unavailable')
+
+                def reopen():
+                    nonlocal context, browser, page
+                    browser=pw.chromium.launch(args=['--disable-background-networking','--disable-component-update','--disable-sync'])
+                    context=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
+                    context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') and route.request.redirected_from is None else route.abort())
+                    context.route_web_socket('**/*',lambda ws:ws.close())
+                    page=context.new_page();page.set_default_timeout(10000)
+                    page.goto(origin+'/testpilot-ai/qa-projects.html');page.evaluate('(t)=>localStorage.setItem("tp_token",t)',tokens[0]);page.reload()
+                    page.get_by_role('button',name='Private OmniFlow rehearsal · operator').click()
+                    page.get_by_role('button',name='Run history',exact=True).click()
+
+                run=run_with_ui_closed(close_ui,trigger,wait_for_run,reopen)
+                page.get_by_role('button',name='Review report').wait_for(timeout=10000)
                 page.get_by_role('button',name='Review report').click()
-                rows=api.get(base+'/restricted-runs',headers=operator);rows.raise_for_status()
-                run=rows.json()[0]['id']
                 projection=api.get(base+'/restricted-review/'+run,headers=operator);projection.raise_for_status()
                 report=projection.json()
                 expected=['PASS','PASS','REPRODUCIBLE_FAILURE' if index == 2 else 'PASS']

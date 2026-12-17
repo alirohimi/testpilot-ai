@@ -3,8 +3,36 @@ import copy
 import json
 import multiprocessing
 import time
+from pathlib import Path
 
 ORIGIN = 'http://127.0.0.1:4173'
+
+
+def _pid_limit_events():
+    try:
+        fields = dict(line.split() for line in Path('/sys/fs/cgroup/pids.events').read_text().splitlines())
+        return int(fields['max'])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def browser_start_reason(message, before, after):
+    if before is not None and after is not None and after > before:
+        return 'PID_LIMIT_EVENT'
+    text = message.lower()
+    if "executable doesn't exist" in text or 'executable does not exist' in text:
+        return 'EXECUTABLE_MISSING'
+    if 'no usable sandbox' in text or 'sandbox is not supported' in text:
+        return 'SANDBOX'
+    if 'error while loading shared libraries' in text:
+        return 'MISSING_LIBRARY'
+    if 'permission denied' in text:
+        return 'PERMISSION'
+    if 'resource temporarily unavailable' in text or 'pthread_create' in text:
+        return 'RESOURCE_LIMIT'
+    if 'target page, context or browser has been closed' in text:
+        return 'BROWSER_CLOSED'
+    return 'OTHER'
 
 
 def _start_steps():
@@ -142,6 +170,8 @@ def _worker(stage, journeys):
     checks = []
     failed = []
     phase = 'BROWSER_START'
+    before = _pid_limit_events()
+    reason = None
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(args=['--disable-background-networking', '--disable-component-update', '--disable-sync'])
@@ -177,10 +207,13 @@ def _worker(stage, journeys):
             if len(failed) == 1 and failed[0]['safe_retry']:
                 status = 'INTERMITTENT' if attempt(failed[0], True) else 'REPRODUCIBLE FAILURE'
             browser.close()
-    except Exception:
+    except Exception as exc:
         status = 'BLOCKED'
+        if phase == 'BROWSER_START':
+            reason = browser_start_reason(str(exc), before, _pid_limit_events())
     result = {'text': status + ' · synthetic demo', 'checks': checks}
     if status == 'BLOCKED': result['diagnostic'] = phase
+    if reason is not None: result['browser_reason'] = reason
     (stage / 'result.json').write_text(json.dumps(result))
 
 

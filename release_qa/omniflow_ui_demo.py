@@ -46,7 +46,16 @@ def safe_run_diagnostic(rows, data_root, project):
         if status == 'BLOCKED':
             if data_root is None:
                 return 'BLOCKED:WORKER_UNAVAILABLE'
-            return 'BLOCKED:' + safe_diagnostic(Path(data_root)/'projects'/project/run_id)
+            stage = Path(data_root)/'projects'/project/run_id
+            phase = safe_diagnostic(stage)
+            if phase == 'BROWSER_START':
+                try:
+                    reason = json.loads((stage/'result.json').read_text()).get('browser_reason')
+                    allowed = {'PID_LIMIT_EVENT','EXECUTABLE_MISSING','SANDBOX','MISSING_LIBRARY','PERMISSION','RESOURCE_LIMIT','BROWSER_CLOSED','OTHER'}
+                    return 'BLOCKED:BROWSER_START:' + (reason if reason in allowed else 'OTHER')
+                except (OSError, ValueError, TypeError, AttributeError):
+                    return 'BLOCKED:BROWSER_START:OTHER'
+            return 'BLOCKED:' + phase
         return status
     except (KeyError, TypeError, IndexError):
         return 'UNAVAILABLE'

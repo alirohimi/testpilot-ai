@@ -4,4 +4,4 @@ from release_qa.omniflow_ui_demo import run_ui_rehearsal
 
 
 if __name__ == '__main__':
-    raise SystemExit(start_services(lambda _: run_ui_rehearsal()))
+    raise SystemExit(start_services(lambda directory: run_ui_rehearsal(directory + '/runs')))

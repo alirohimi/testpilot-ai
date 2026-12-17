@@ -1,6 +1,8 @@
 """Interactive private UI rehearsal against the fixed isolated synthetic app."""
 import json
+import re
 import secrets
+from pathlib import Path
 
 BRIEFS = ('Verify I can start a temporary session.',
           'Add a MYR 12.50 expense for Synthetic Cafe and verify it appears in Activity.')
@@ -31,6 +33,25 @@ def approved_plan_matches(index, plan):
     return plan == expected
 
 
+def safe_run_diagnostic(rows, data_root, project):
+    from .omniflow_rehearsal import safe_diagnostic
+    try:
+        row = rows[0]
+        status = row['status']
+        run_id = row['id']
+        if status not in {'RUNNING','READY','BLOCKED','REVIEWED','PUBLISHED','STALE'}:
+            return 'UNAVAILABLE'
+        if not re.fullmatch(r'[0-9a-f]{32}',project) or not re.fullmatch(r'[0-9a-f]{32}',run_id):
+            return 'UNAVAILABLE'
+        if status == 'BLOCKED':
+            if data_root is None:
+                return 'BLOCKED:WORKER_UNAVAILABLE'
+            return 'BLOCKED:' + safe_diagnostic(Path(data_root)/'projects'/project/run_id)
+        return status
+    except (KeyError, TypeError, IndexError):
+        return 'UNAVAILABLE'
+
+
 def _review(content):
     print('Review synthetic plan or restricted report:', content, flush=True)
     try:
@@ -39,9 +60,9 @@ def _review(content):
         return False
 
 
-def run_ui_rehearsal():
+def run_ui_rehearsal(data_root=None):
     import httpx
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
     from .omniflow_isolation import independent_boundary_check
     if not independent_boundary_check():
         raise RuntimeError('Isolation unavailable')
@@ -96,7 +117,13 @@ def run_ui_rehearsal():
                 page.get_by_role('button',name='Approve saved test plan').click()
                 page.get_by_text('Saved plan approved.',exact=False).wait_for()
                 page.get_by_role('button',name='Run test').click()
-                page.get_by_role('button',name='Review report').wait_for(timeout=70000)
+                try:
+                    page.get_by_role('button',name='Review report').wait_for(timeout=70000)
+                except BrowserTimeout:
+                    response = api.get(base+'/restricted-runs',headers=operator)
+                    rows = response.json() if response.status_code == 200 else []
+                    print('Synthetic UI run diagnostic:',safe_run_diagnostic(rows,data_root,project),flush=True)
+                    raise RuntimeError('Synthetic run unavailable') from None
                 page.get_by_role('button',name='Review report').click()
                 rows=api.get(base+'/restricted-runs',headers=operator);rows.raise_for_status()
                 run=rows.json()[0]['id']

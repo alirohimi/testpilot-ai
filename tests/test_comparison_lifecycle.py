@@ -88,8 +88,9 @@ def test_comparison_ui_cases_with_test_only_fake_worker(tmp_path, monkeypatch, c
     monkeypatch.setattr(BrowserType,'launch',lambda self,**kw:launch(self,executable_path='/usr/bin/chromium',**kw))
     monkeypatch.setattr(omniflow_isolation,'independent_boundary_check',lambda:True)
     monkeypatch.setattr(omniflow_comparison,'_no_browser_processes',lambda:True)
-    for mode in ('open','closed'):
-        env=dict(os.environ,RELEASE_QA_HOME=str(tmp_path/mode/'runs'),RELEASE_QA_OPERATOR_IDS='1',DATABASE_URL=f'sqlite:///{tmp_path}/{mode}.db',PYTHONPATH='.:src')
+    for case in ('open','closed','review_failure'):
+        mode='closed' if case=='review_failure' else case
+        env=dict(os.environ,RELEASE_QA_HOME=str(tmp_path/case/'runs'),RELEASE_QA_OPERATOR_IDS='1',DATABASE_URL=f'sqlite:///{tmp_path}/{case}.db',PYTHONPATH='.:src')
         env.pop('TESTING',None)
         proc=subprocess.Popen([sys.executable,str(script)],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         try:
@@ -97,8 +98,18 @@ def test_comparison_ui_cases_with_test_only_fake_worker(tmp_path, monkeypatch, c
                 try:
                     if httpx.get('http://127.0.0.1:8765/docs').status_code==200: break
                 except httpx.ConnectError: time.sleep(.1)
-            omniflow_comparison.run_case(mode,tmp_path/mode/'runs')
+            if case=='review_failure':
+                def fail_review(_): raise RuntimeError('dummy-private-review-error')
+                monkeypatch.setattr(omniflow_comparison,'valid_comparison_report',fail_review)
+                with pytest.raises(RuntimeError):
+                    omniflow_comparison.run_case(mode,tmp_path/case/'runs')
+            else:
+                omniflow_comparison.run_case(mode,tmp_path/case/'runs')
             text=capsys.readouterr().out
-            assert '"mode": "'+mode+'"' in text and '"report_verified": true' in text
+            assert 'WORKER_LIFECYCLE:' in text and '"mode": "'+mode+'"' in text
+            if case=='review_failure':
+                assert 'dummy-private-review-error' not in text and 'COMPARISON:' not in text
+            else:
+                assert '"report_verified": true' in text
         finally:
             proc.terminate();proc.wait(timeout=10)

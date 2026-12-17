@@ -17,9 +17,15 @@ def _no_browser_processes():
     for path in Path('/proc').glob('[0-9]*/comm'):
         try:
             if path.read_text().strip().lower().startswith(('chrome','chromium')):
-                return False
+                stat = (path.parent/'stat').read_text()
+                prefix, separator, suffix = stat.rpartition(')')
+                fields = suffix.split()
+                if not separator or not prefix or not fields or fields[0] != 'Z':
+                    return False
         except FileNotFoundError:
             continue
+        except (OSError, UnicodeError):
+            return False
     return True
 
 
@@ -35,6 +41,22 @@ def _lifecycle(stage):
         return data
     except (OSError, ValueError, KeyError, TypeError):
         return {'exit_category':'UNAVAILABLE','result_state':'UNAVAILABLE','pids_event_delta':None}
+
+
+def emit_worker_evidence(mode,status,diagnostic,lifecycle):
+    phases={'NONE','WORKER_UNAVAILABLE','INCONSISTENT_EVIDENCE','BROWSER_START','CONTEXT_SETUP',
+            'CONTEXT_NEW','CONTEXT_ROUTE','CONTEXT_ROUTE_WS','CONTEXT_NEW_PAGE','PAGE_SET_TIMEOUT',
+            'OPEN_PAGE','CLICK','FILL','VERIFY','EVIDENCE_CAPTURE'}
+    if mode not in {'open','closed'} or status not in {'READY','BLOCKED','RUNNING'} or diagnostic not in phases:
+        raise ValueError('Invalid evidence')
+    if not isinstance(lifecycle,dict) or set(lifecycle) != {'exit_category','result_state','pids_event_delta'}:
+        raise ValueError('Invalid evidence')
+    if lifecycle['exit_category'] not in {'START_ERROR','TIMED_OUT','EXIT_ZERO','EXIT_NONZERO','UNAVAILABLE'} or lifecycle['result_state'] not in {'MISSING','VALID','INVALID','UNAVAILABLE'}:
+        raise ValueError('Invalid evidence')
+    delta=lifecycle['pids_event_delta']
+    if delta is not None and (type(delta) is not int or not 0 <= delta <= 100000):
+        raise ValueError('Invalid evidence')
+    print('WORKER_LIFECYCLE: '+json.dumps({'mode':mode,'status':status,'diagnostic':diagnostic,**lifecycle},sort_keys=True),flush=True)
 
 
 def valid_comparison_report(report):
@@ -119,6 +141,7 @@ def run_case(mode, data_root):
             stage=Path(data_root)/'projects'/project/run
             lifecycle=_lifecycle(stage)
             diagnostic=safe_diagnostic(stage) if status=='BLOCKED' else 'NONE'
+            emit_worker_evidence(mode,status,diagnostic,lifecycle)
             report_verified=False
             if status=='READY':
                 if mode=='closed':

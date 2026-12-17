@@ -13,5 +13,6 @@ RUN pip install --no-cache-dir . 'playwright>=1.48,<2' && python -m playwright i
 COPY --chmod=0555 build/omniflow-synthetic-dist/ /app/omniflow/
 COPY --chmod=0444 scripts/omniflow_container_rehearsal.py /app/rehearsal.py
 COPY --chmod=0444 scripts/omniflow_private_ui_entrypoint.py /app/private_ui_rehearsal.py
+COPY --chmod=0444 scripts/omniflow_comparison_entrypoint.py /app/comparison.py
 USER 65534:65534
 ENTRYPOINT ["python", "/app/rehearsal.py"]

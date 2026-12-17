@@ -221,13 +221,31 @@ def run_suite(stage, journeys):
     validate_plan({'journeys': journeys})
     if not boundary_verified():
         raise RuntimeError('OmniFlow isolation boundary not verified')
+    before = _pid_limit_events()
     process = multiprocessing.get_context('spawn').Process(target=_worker, args=(stage, journeys))
-    process.start()
+    try:
+        process.start()
+    except Exception:
+        after = _pid_limit_events()
+        delta = max(0,after-before) if before is not None and after is not None else None
+        (stage/'lifecycle.json').write_text(json.dumps({'exit_category':'START_ERROR','result_state':'MISSING','pids_event_delta':delta}))
+        raise
     process.join(60)
-    if process.is_alive():
+    timed_out = process.is_alive()
+    if timed_out:
         process.kill()
         process.join()
     result = stage / 'result.json'
+    state = 'MISSING'
+    if result.exists():
+        try:
+            state = 'VALID' if isinstance(json.loads(result.read_text()),dict) else 'INVALID'
+        except (OSError, ValueError):
+            state = 'INVALID'
+    after = _pid_limit_events()
+    delta = max(0,after-before) if before is not None and after is not None else None
+    exit_category = 'TIMED_OUT' if timed_out else 'EXIT_ZERO' if process.exitcode == 0 else 'EXIT_NONZERO'
+    (stage/'lifecycle.json').write_text(json.dumps({'exit_category':exit_category,'result_state':state,'pids_event_delta':delta}))
     payload = json.loads(result.read_text()) if result.exists() and process.exitcode == 0 else {'text': 'BLOCKED · worker unavailable', 'checks': []}
     temp = stage / 'report.tmp'
     temp.write_text(json.dumps(payload))

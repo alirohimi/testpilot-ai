@@ -16,6 +16,7 @@
 scripts/*
 !scripts/omniflow_container_rehearsal.py
 !scripts/omniflow_private_ui_entrypoint.py
+!scripts/omniflow_comparison_entrypoint.py
 !build/
 !build/omniflow-synthetic-dist/
 !build/omniflow-synthetic-dist/**

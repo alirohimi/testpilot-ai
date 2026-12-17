@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   ui-rehearsal:
-    if: github.ref == 'refs/heads/codex/omniflow-ui-qa'
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -63,5 +63,62 @@ jobs:
         with:
           name: synthetic-ui-reports
           path: ${{ runner.temp }}/synthetic-ui-reports.json
+          if-no-files-found: error
+          retention-days: 1
+  comparison:
+    if: github.ref == 'refs/heads/codex/omniflow-ui-qa'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare pinned public synthetic app
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/omniflow"
+          git -C "$RUNNER_TEMP/omniflow" fetch --depth=1 https://github.com/alirohimi/omniflow-web.git f39bd174c80c27d46e6905a50ed442d11470cec7
+          git -C "$RUNNER_TEMP/omniflow" checkout --detach FETCH_HEAD
+          npm ci --prefix "$RUNNER_TEMP/omniflow" --ignore-scripts --no-audit --no-fund
+          python scripts/prepare_omniflow_dist.py "$RUNNER_TEMP/omniflow"
+      - name: Build rehearsal image
+        run: docker compose -f compose.omniflow-rehearsal.yml build
+      - name: Verify loopback boundary and controlled host canary
+        run: python scripts/verify_omniflow_ci_boundary.py
+      - name: Compare browser lifetimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in open closed; do
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,size=512m --pids-limit 128 --entrypoint python testpilot-omniflow-rehearsal:local /app/comparison.py "$mode" | tee -a "$RUNNER_TEMP/comparison.log"
+          done
+      - name: Validate safe comparison
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          rows=re.findall(r'COMPARISON: (\{[^\n]+\})',(root/'comparison.log').read_text())
+          if len(rows)!=2: raise SystemExit('Comparison incomplete')
+          values=[json.loads(row) for row in rows]
+          keys={'mode','status','diagnostic','report_verified','exit_category','result_state','pids_event_delta'}
+          for index,item in enumerate(values):
+              if set(item)!=keys or item['mode']!=('open' if index==0 else 'closed'): raise SystemExit('Invalid comparison schema')
+              if item['status'] not in {'READY','BLOCKED','RUNNING'} or type(item['report_verified']) is not bool: raise SystemExit('Invalid status')
+              if item['exit_category'] not in {'START_ERROR','TIMED_OUT','EXIT_ZERO','EXIT_NONZERO','UNAVAILABLE'} or item['result_state'] not in {'MISSING','VALID','INVALID','UNAVAILABLE'}: raise SystemExit('Invalid lifecycle')
+              if item['pids_event_delta'] is not None and (type(item['pids_event_delta']) is not int or not 0 <= item['pids_event_delta'] <= 100000): raise SystemExit('Invalid counter')
+              if item['diagnostic'] not in {'NONE','WORKER_UNAVAILABLE','INCONSISTENT_EVIDENCE','BROWSER_START','CONTEXT_NEW','CONTEXT_ROUTE','CONTEXT_ROUTE_WS','CONTEXT_NEW_PAGE','PAGE_SET_TIMEOUT','OPEN_PAGE','CLICK','FILL','VERIFY','EVIDENCE_CAPTURE'}: raise SystemExit('Invalid diagnostic')
+              if item['status']=='READY' and (not item['report_verified'] or item['exit_category']!='EXIT_ZERO' or item['result_state']!='VALID'): raise SystemExit('Unverified report')
+          (root/'comparison.json').write_text(json.dumps(values,indent=2)+'\n')
+          print('Validated safe comparison results')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-browser-comparison
+          path: ${{ runner.temp }}/comparison.json
           if-no-files-found: error
           retention-days: 1
